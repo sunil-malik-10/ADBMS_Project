@@ -288,7 +288,7 @@
       const receiver = data.receiver || data.details?.receiver || {};
       const parcel = data.parcel || {};
       const details = data.details || {};
-      const timeline = normalizeTimeline(data.timeline || data.journey || [], status, sender, receiver);
+      const timeline = normalizeTimeline(data.timeline || data.journey || [], status, sender, receiver, parcel);
 
       const banner = document.getElementById('statusBanner');
       banner.className = 'status-banner ' + status;
@@ -332,22 +332,24 @@
       if (status === 'delivered') runConfetti();
     }
 
-    function normalizeTimeline(raw, status, sender, receiver) {
+    function normalizeTimeline(raw, status, sender, receiver, parcel = {}) {
       const icons = ['&#127961;', '&#127981;', '&#128230;', '&#128666;', '&#127968;'];
       const titles = ['Origin City', 'Warehouse', 'Parcel Stored', 'In Transit', 'Destination'];
+      const createdAt = parcel.createdAt || parcel.created_at;
+      const updatedAt = parcel.updatedAt || parcel.updated_at || createdAt;
       const fallback = [
-        { title: titles[0], location: sender.city || 'Origin city', icon: icons[0] },
-        { title: titles[1], location: 'Warehouse processing', icon: icons[1] },
-        { title: titles[2], location: 'Room assignment', icon: icons[2] },
-        { title: titles[3], location: 'Truck movement', icon: icons[3] },
-        { title: titles[4], location: receiver.city || 'Destination', icon: icons[4] },
+        { title: titles[0], location: sender.city || 'Origin city', icon: icons[0], timestamp: createdAt },
+        { title: titles[1], location: 'Warehouse processing', icon: icons[1], timestamp: createdAt },
+        { title: titles[2], location: 'Room assignment', icon: icons[2], timestamp: createdAt },
+        { title: titles[3], location: 'Truck movement', icon: icons[3], timestamp: updatedAt },
+        { title: titles[4], location: receiver.city || 'Destination', icon: icons[4], timestamp: updatedAt },
       ];
       const steps = raw.length ? raw.map((item, index) => ({
         title: item.event || titles[Math.min(index, titles.length - 1)],
         location: item.stop || item.location || '-',
-        time: formatDate(item.timestamp || item.time),
+        time: formatDate(item.timestamp || item.time || (index < 3 ? createdAt : updatedAt)),
         icon: iconFor(item.type, index),
-      })) : fallback.map((step) => ({ ...step, time: '-' }));
+      })) : fallback.map((step) => ({ ...step, time: formatDate(step.timestamp) }));
 
       const currentIndex = status === 'delivered' ? steps.length - 1
         : status === 'in_transit' || status === 'out_for_delivery' ? Math.min(steps.length - 1, 3)

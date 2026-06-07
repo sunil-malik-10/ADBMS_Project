@@ -170,14 +170,17 @@ function renderCharts(data, analytics) {
   });
 
   const byStatus = data.parcelsByStatus || {};
-  const labels = ['in_warehouse', 'in_transit', 'delivered', 'failed'];
+  const statusOrder = ['in_warehouse', 'in_transit', 'out_for_delivery', 'delivered', 'failed', 'returned'];
+  const labels = statusOrder
+    .filter((key) => Object.prototype.hasOwnProperty.call(byStatus, key))
+    .concat(Object.keys(byStatus).filter((key) => !statusOrder.includes(key)));
   doughnutChartInstance = new Chart(document.getElementById('doughnutChart'), {
     type: 'doughnut',
     data: {
       labels: labels.map(formatStatus),
       datasets: [{
         data: labels.map((key) => byStatus[key] || 0),
-        backgroundColor: labels.map((key) => statusColors[key]),
+        backgroundColor: labels.map((key) => statusColors[key] || '#94a3b8'),
       }],
     },
     options: { responsive: true, plugins: { legend: { display: true } } },

@@ -30,7 +30,7 @@ const getFullJourney = async (req, res) => {
   // Step 1 — PostgreSQL: get parcel status and basic info
   try {
     const pgRes = await pool.query(
-      `SELECT tracking_id, status, created_at, customer_id
+      `SELECT tracking_id, status, created_at, updated_at, customer_id
        FROM parcels
        WHERE tracking_id = $1`,
       [tracking_id]
@@ -136,8 +136,17 @@ const getFullJourney = async (req, res) => {
     // Step 4 — Format journey as array (ordered)
     const senderCity = mongoDoc?.senderCity || rec?.get('origin')?.properties?.name;
     const receiverCity = mongoDoc?.receiverCity || rec?.get('dest')?.properties?.name;
+    const createdAt = pgParcelRow.created_at;
+    const lastUpdatedAt = pgParcelRow.updated_at || pgParcelRow.created_at;
 
-    if (senderCity) pushUniqueStop(journey, { stop: senderCity, type: 'city', event: 'Shipped from' });
+    if (senderCity) {
+      pushUniqueStop(journey, {
+        stop: senderCity,
+        type: 'city',
+        event: 'Shipped from',
+        timestamp: createdAt,
+      });
+    }
 
     if (statusUpdates.length > 0) {
       statusUpdates.forEach((e) => {
@@ -146,6 +155,7 @@ const getFullJourney = async (req, res) => {
           stop: String(e.location),
           type: t,
           event: `Status: ${String(e.status)}`,
+          timestamp: e.timestamp || lastUpdatedAt,
         });
       });
     } else if (statusEvents.length > 0) {
@@ -155,6 +165,7 @@ const getFullJourney = async (req, res) => {
           stop: `Status ${String(e.status)}`,
           type: 'status',
           event: `Status: ${String(e.status)}`,
+          timestamp: e.timestamp || lastUpdatedAt,
         });
       });
     }
@@ -162,24 +173,55 @@ const getFullJourney = async (req, res) => {
     // Add structural nodes that are useful UI context even when no events exist.
     const whNode = rec?.get('wh');
     if (whNode?.properties?.name) {
-      pushUniqueStop(journey, { stop: String(whNode.properties.name), type: 'warehouse', event: 'Received at' });
+      pushUniqueStop(journey, {
+        stop: String(whNode.properties.name),
+        type: 'warehouse',
+        event: 'Received at',
+        timestamp: createdAt,
+      });
     }
 
     const roomNode = rec?.get('room');
     if (roomNode?.properties) {
       const code = roomNode.properties.code || roomNode.properties.room_code;
-      if (code) pushUniqueStop(journey, { stop: `Room ${String(code)}`, type: 'room', event: 'Stored in' });
+      if (code) {
+        pushUniqueStop(journey, {
+          stop: `Room ${String(code)}`,
+          type: 'room',
+          event: 'Stored in',
+          timestamp: createdAt,
+        });
+      }
     }
 
     const truckNode = rec?.get('truck');
     if (truckNode?.properties) {
       const plate = truckNode.properties.licensePlate || truckNode.properties.license_plate || truckNode.properties.plate;
-      if (plate) pushUniqueStop(journey, { stop: `Truck ${String(plate)}`, type: 'truck', event: 'Loaded on' });
+      if (plate) {
+        pushUniqueStop(journey, {
+          stop: `Truck ${String(plate)}`,
+          type: 'truck',
+          event: 'Loaded on',
+          timestamp: lastUpdatedAt,
+        });
+      }
     }
 
-    if (receiverCity) pushUniqueStop(journey, { stop: receiverCity, type: 'city', event: 'Arrived at' });
+    if (receiverCity) {
+      pushUniqueStop(journey, {
+        stop: receiverCity,
+        type: 'city',
+        event: 'Arrived at',
+        timestamp: lastUpdatedAt,
+      });
+    }
     if (mongoDoc?.receiverName && mongoDoc?.receiverCity) {
-      pushUniqueStop(journey, { stop: `${mongoDoc.receiverName}, ${mongoDoc.receiverCity}`, type: 'customer', event: 'Delivered to' });
+      pushUniqueStop(journey, {
+        stop: `${mongoDoc.receiverName}, ${mongoDoc.receiverCity}`,
+        type: 'customer',
+        event: 'Delivered to',
+        timestamp: lastUpdatedAt,
+      });
     }
   } catch (err) {
     console.error('Neo4j error', err);
@@ -206,6 +248,7 @@ const getFullJourney = async (req, res) => {
       trackingId: pgParcelRow.tracking_id,
       status: pgParcelRow.status,
       createdAt: pgParcelRow.created_at,
+      updatedAt: pgParcelRow.updated_at,
     },
     details,
     journey,
