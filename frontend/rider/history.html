@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pickup History - ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/rider/rider.css">
+  <script src="/js/app.js"></script>
+  <script src="/rider/rider.js"></script>
+</head>
+<body>
+  <main class="rider-main">
+    <section class="page-header">
+      <div>
+        <h1>Pickup History</h1>
+        <p class="muted">Completed pickups and performance summary.</p>
+      </div>
+    </section>
+
+    <section class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-icon">&#9989;</div>
+        <div>
+          <div class="stat-label">Total Completed</div>
+          <div class="stat-value" id="total-completed">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon blue">&#128197;</div>
+        <div>
+          <div class="stat-label">This Month</div>
+          <div class="stat-value" id="month-completed">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green">&#127775;</div>
+        <div>
+          <div class="stat-label">Today</div>
+          <div class="stat-value" id="today-completed">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div>
+          <h2>Completed Pickups</h2>
+          <p class="muted">Click a row to expand full details.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Pickup ID</th>
+              <th>Route</th>
+              <th>Weight</th>
+              <th>Completed</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="history-body">
+            <tr><td colspan="5" class="empty">Loading history...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    if (requireRider()) loadRiderSidebar('history.html');
+
+    let historyItems = [];
+    let expandedId = '';
+
+    function sameDay(value, date = new Date()) {
+      const itemDate = new Date(value);
+      return !Number.isNaN(itemDate.getTime()) && itemDate.toDateString() === date.toDateString();
+    }
+
+    function sameMonth(value, date = new Date()) {
+      const itemDate = new Date(value);
+      return !Number.isNaN(itemDate.getTime()) && itemDate.getMonth() === date.getMonth() && itemDate.getFullYear() === date.getFullYear();
+    }
+
+    function completedTime(item) {
+      return item.arrived_warehouse_at || item.completed_at || item.picked_up_at || item.requested_at;
+    }
+
+    function renderHistory() {
+      const body = document.getElementById('history-body');
+      if (!historyItems.length) {
+        body.innerHTML = '<tr><td colspan="5" class="empty">No completed pickups yet.</td></tr>';
+        return;
+      }
+
+      body.innerHTML = historyItems.map((item) => {
+        const expanded = String(item.id) === expandedId;
+        return `
+          <tr class="history-row" data-id="${item.id}">
+            <td><span class="pickup-id">${riderEscape(item.pickup_tracking_id)}</span></td>
+            <td>${riderEscape(item.pickup_city || '-')} &rarr; ${riderEscape(item.receiver_city || '-')}</td>
+            <td>${riderEscape(item.parcel_weight || 0)} kg</td>
+            <td>${riderFormatDate(completedTime(item))}</td>
+            <td>${riderBadge(item.status)}</td>
+          </tr>
+          ${expanded ? `
+            <tr>
+              <td colspan="5">
+                ${renderPickupMeta(item)}
+                ${renderPickupTimeline(item)}
+              </td>
+            </tr>
+          ` : ''}
+        `;
+      }).join('');
+
+      body.querySelectorAll('.history-row').forEach((row) => {
+        row.addEventListener('click', () => {
+          expandedId = expandedId === row.dataset.id ? '' : row.dataset.id;
+          renderHistory();
+        });
+      });
+    }
+
+    async function loadHistory() {
+      try {
+        riderShowSpinner();
+        historyItems = await riderJson('/api/riders/my-assignments?filter=completed');
+        document.getElementById('total-completed').textContent = historyItems.length;
+        document.getElementById('month-completed').textContent = historyItems.filter((item) => sameMonth(completedTime(item))).length;
+        document.getElementById('today-completed').textContent = historyItems.filter((item) => sameDay(completedTime(item))).length;
+        renderHistory();
+      } catch (err) {
+        document.getElementById('history-body').innerHTML = `<tr><td colspan="5" class="empty">${riderEscape(err.message)}</td></tr>`;
+        riderToast(err.message, 'error');
+      } finally {
+        riderHideSpinner();
+      }
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>

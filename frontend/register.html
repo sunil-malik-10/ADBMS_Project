@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/app.js"></script>
+  <style>
+    body { min-height: 100vh; background: #fff; }
+    .auth-shell { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
+    .auth-brand {
+      background: linear-gradient(145deg, #0f172a, #1e3a5f);
+      color: #fff;
+      padding: 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .brand-logo { font-size: 30px; font-weight: 700; margin-bottom: 18px; }
+    .brand-logo span { color: #60a5fa; }
+    .auth-brand h1 { font-size: 42px; line-height: 1.1; max-width: 520px; margin-bottom: 16px; }
+    .auth-brand p { color: #cbd5e1; font-size: 16px; max-width: 480px; margin-bottom: 28px; }
+    .feature-list { display: grid; gap: 14px; color: #e2e8f0; }
+    .feature-list div { display: flex; align-items: center; gap: 10px; }
+    .auth-panel { display: grid; place-items: center; padding: 32px; background: #fff; }
+    .auth-card { width: min(460px, 100%); }
+    .auth-card .logo { font-size: 26px; font-weight: 700; margin-bottom: 20px; text-align: center; }
+    .auth-card h2 { font-size: 26px; margin-bottom: 4px; text-align: center; }
+    .auth-card .subtitle { color: var(--text-secondary); text-align: center; margin-bottom: 24px; }
+    .auth-links { text-align: center; margin-top: 18px; }
+    .auth-links a { color: var(--primary); text-decoration: none; font-weight: 500; }
+    .strength { height: 7px; background: #f1f5f9; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .strength span { display: block; height: 100%; width: 0; transition: width .2s, background .2s; }
+    .strength-label { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+    .success-panel {
+      display: none;
+      border: 1px solid #86efac;
+      background: #dcfce7;
+      color: #166534;
+      border-radius: 12px;
+      padding: 22px;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .success-panel.active { display: block; }
+    @media (max-width: 860px) {
+      .auth-shell { grid-template-columns: 1fr; }
+      .auth-brand { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-brand">
+      <div class="brand-logo">Ship<span>Track</span></div>
+      <h1>Create your logistics workspace.</h1>
+      <p>Register to track shipments, view parcel journeys, and get customer-specific AI assistance.</p>
+      <div class="feature-list">
+        <div>✓ Secure customer portal</div>
+        <div>✓ Parcel journey timelines</div>
+        <div>✓ Delivery notifications and support</div>
+      </div>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="logo">📦 ShipTrack</div>
+        <h2>Create your account</h2>
+        <p class="subtitle">Start tracking shipments with ShipTrack</p>
+
+        <form id="register-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="fullName">Full Name <span class="required">*</span></label>
+            <input class="form-input" id="fullName" name="fullName">
+            <span class="form-error" data-error="fullName"></span>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="email">Email <span class="required">*</span></label>
+              <input class="form-input" id="email" name="email" type="email" autocomplete="email">
+              <span class="form-error" data-error="email"></span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="phone">Phone</label>
+              <input class="form-input" id="phone" name="phone">
+              <div class="form-hint">Used for delivery notifications</div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="password">Password <span class="required">*</span></label>
+            <input class="form-input" id="password" name="password" type="password" autocomplete="new-password">
+            <div class="strength"><span id="strength-bar"></span></div>
+            <div id="strength-label" class="strength-label">Enter a password</div>
+            <span class="form-error" data-error="password"></span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="confirmPassword">Confirm Password <span class="required">*</span></label>
+            <input class="form-input" id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password">
+            <span class="form-error" data-error="confirmPassword"></span>
+          </div>
+          <button id="register-btn" class="btn btn-primary btn-block btn-lg" type="submit">Create account</button>
+        </form>
+        <div id="success-panel" class="success-panel"></div>
+
+        <div class="auth-links"><a href="/login.html">Already registered? Sign in</a></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    ShipTrack.Validator.init('register-form', {
+      fullName: { required: 'Full name is required', minLength: 2 },
+      email: { required: 'Email is required', email: true },
+      password: { required: 'Password is required', minLength: 6 },
+      confirmPassword: {
+        required: 'Please confirm your password',
+        custom: (val) => val !== document.getElementById('password').value ? 'Passwords do not match' : '',
+      },
+    });
+
+    function updateStrength(value) {
+      const bar = document.getElementById('strength-bar');
+      const label = document.getElementById('strength-label');
+      let text = 'Too short';
+      let color = '#dc2626';
+      let width = '20%';
+      if (value.length >= 8 && /[A-Z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value)) {
+        text = 'Strong'; color = '#16a34a'; width = '100%';
+      } else if (value.length >= 6 && (/[A-Z]/.test(value) || /\d/.test(value))) {
+        text = 'Fair'; color = '#d97706'; width = '66%';
+      } else if (value.length >= 6) {
+        text = 'Weak'; color = '#ea580c'; width = '42%';
+      }
+      bar.style.width = value ? width : '0';
+      bar.style.background = color;
+      label.textContent = value ? text : 'Enter a password';
+    }
+
+    document.getElementById('password').addEventListener('input', (event) => updateStrength(event.target.value));
+
+    document.getElementById('register-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!ShipTrack.Validator.validateAll('register-form')) return;
+
+      const button = document.getElementById('register-btn');
+      button.classList.add('btn-loading');
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            full_name: document.getElementById('fullName').value.trim(),
+            email: document.getElementById('email').value.trim(),
+            phone: document.getElementById('phone').value.trim(),
+            password: document.getElementById('password').value,
+          }),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.message || 'Registration failed');
+        const linkedParcels = Number(data?.linkedParcels || 0);
+        if (linkedParcels > 0) {
+          localStorage.setItem('shiptrack_token', data.token);
+          localStorage.setItem('shiptrack_user', JSON.stringify(data.user));
+          localStorage.setItem('shiptrack_role', data.user.role);
+          localStorage.setItem('shiptrack_full_name', data.user.full_name);
+          document.getElementById('register-form').style.display = 'none';
+          const panel = document.getElementById('success-panel');
+          panel.classList.add('active');
+          panel.innerHTML = `
+            <h2>Account created!</h2>
+            <p>We found ${linkedParcels} existing parcels linked to your phone number!</p>
+            <p>They are now visible on your dashboard.</p>
+            <button class="btn btn-primary btn-block btn-lg" type="button" onclick="window.location.href='/customer/dashboard.html'">View My Parcels &rarr;</button>
+          `;
+        } else {
+          ShipTrack.toast('Account created successfully! Redirecting to login...', 'success');
+          setTimeout(() => {
+            window.location.href = '/login.html?registered=1&email=' + encodeURIComponent(document.getElementById('email').value.trim());
+          }, 1500);
+        }
+      } catch (err) {
+        ShipTrack.toast(err.message || 'Registration failed', 'error');
+      } finally {
+        button.classList.remove('btn-loading');
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

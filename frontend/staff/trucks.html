@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff Trucks | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/staff/staff.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['staff']); ShipTrack.initTopbar(); requireStaff(); loadStaffSidebar('trucks.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div><h1>Trucks</h1><p style="color:#64748b; margin:8px 0 0">Manage incoming trucks and inspect parcel loads.</p></div>
+  </div>
+
+  <section class="card">
+    <h2>Add Truck</h2>
+    <form id="truckForm" class="form-grid">
+      <div><label for="plate">License Plate</label><input id="plate" required></div>
+      <div><label for="driver">Driver Name</label><input id="driver" required></div>
+      <div style="align-self:end"><button class="btn" type="submit">Add Truck</button></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="toolbar"><h2 style="margin:0">All Trucks</h2><button id="refreshBtn" class="btn secondary small" type="button">Refresh</button></div>
+    <div id="trucksTable"></div>
+  </section>
+</main>
+
+<script>
+let trucks = [];
+let expandedTruckId = null;
+
+async function loadTrucks() {
+  showSpinner();
+  try {
+    trucks = await staffJson('/api/trucks');
+    renderTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to load trucks', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderTrucks() {
+  const target = document.getElementById('trucksTable');
+  if (!trucks.length) {
+    target.innerHTML = '<div class="empty">No trucks found.</div>';
+    return;
+  }
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>License Plate</th><th>Driver</th><th>Arrival Time</th><th>Parcel Count</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>${trucks.map(renderTruckRow).join('')}</tbody>
+    </table></div>`;
+}
+
+function renderTruckRow(truck) {
+  const active = Number(truck.parcel_count || 0) > 0;
+  return `
+    <tr class="truck-row" onclick="toggleTruck(${truck.id})">
+      <td><strong>${staffEscape(truck.license_plate)}</strong></td>
+      <td>${staffEscape(truck.driver_name)}</td>
+      <td>${staffEscape(staffFormatDate(truck.arrival_time))}</td>
+      <td>${staffEscape(truck.parcel_count || 0)}</td>
+      <td>${staffBadge(active ? 'Active' : 'Idle', active ? 'success' : 'gray')}</td>
+      <td>
+        <button class="btn icon secondary" type="button" title="Edit truck" onclick="event.stopPropagation(); showEdit(${truck.id})">&#9998;</button>
+      </td>
+    </tr>
+    <tr id="edit-${truck.id}" class="hidden"><td colspan="6">
+      <div class="expanded-details">
+        <div class="form-grid">
+          <input id="editPlate-${truck.id}" value="${staffEscape(truck.license_plate)}" aria-label="License plate">
+          <input id="editDriver-${truck.id}" value="${staffEscape(truck.driver_name)}" aria-label="Driver name">
+          <button class="btn success" type="button" onclick="saveEdit(${truck.id})">Save</button>
+          <button class="btn secondary" type="button" onclick="hideEdit(${truck.id})">Cancel</button>
+        </div>
+      </div>
+    </td></tr>
+    <tr id="details-${truck.id}" class="${expandedTruckId === truck.id ? '' : 'hidden'}"><td colspan="6"><div class="expanded-details" id="panel-${truck.id}">Click row to load parcels.</div></td></tr>
+  `;
+}
+
+async function toggleTruck(id) {
+  expandedTruckId = expandedTruckId === id ? null : id;
+  renderTrucks();
+  if (!expandedTruckId) return;
+  const panel = document.getElementById('panel-' + id);
+  panel.textContent = 'Loading parcels...';
+  try {
+    const parcels = await staffJson('/api/trucks/' + id + '/parcels');
+    panel.innerHTML = parcels.length ? parcels.map((parcel) => `
+      <div style="display:flex; justify-content:space-between; gap:12px; padding:10px 0; border-bottom:1px solid #e2e8f0">
+        <strong>${staffEscape(parcel.tracking_id)}</strong>
+        ${staffBadge(parcel.status)}
+        <span>Room ${staffEscape(parcel.room_code || '-')}</span>
+        <span>${staffEscape(staffFormatDate(parcel.created_at))}</span>
+      </div>
+    `).join('') : '<div class="empty">No parcels assigned to this truck.</div>';
+  } catch (err) {
+    panel.innerHTML = `<div class="empty">${staffEscape(err.message || 'Failed to load parcels')}</div>`;
+  }
+}
+
+function showEdit(id) { document.getElementById('edit-' + id).classList.remove('hidden'); }
+function hideEdit(id) { document.getElementById('edit-' + id).classList.add('hidden'); }
+
+async function saveEdit(id) {
+  showSpinner();
+  try {
+    await staffJson('/api/trucks/' + id, {
+      method: 'PUT',
+      body: JSON.stringify({
+        license_plate: document.getElementById('editPlate-' + id).value.trim(),
+        driver_name: document.getElementById('editDriver-' + id).value.trim(),
+      }),
+    });
+    showToast('Truck updated', 'success');
+    await loadTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to update truck', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+document.getElementById('truckForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showSpinner();
+  try {
+    await staffJson('/api/trucks', {
+      method: 'POST',
+      body: JSON.stringify({
+        license_plate: document.getElementById('plate').value.trim(),
+        driver_name: document.getElementById('driver').value.trim(),
+      }),
+    });
+    event.target.reset();
+    showToast('Truck added', 'success');
+    await loadTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to add truck', 'error');
+  } finally {
+    hideSpinner();
+  }
+});
+
+document.getElementById('refreshBtn').addEventListener('click', loadTrucks);
+loadTrucks();
+</script>
+</body>
+</html>

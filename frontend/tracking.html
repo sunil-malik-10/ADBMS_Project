@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Track Your Shipment | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .hero {
+      background: #0f172a;
+      color: #fff;
+      padding: 64px 20px 72px;
+      text-align: center;
+    }
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: clamp(2rem, 5vw, 3.6rem);
+      letter-spacing: 0;
+    }
+    .hero p {
+      margin: 0 auto 28px;
+      max-width: 640px;
+      color: #cbd5e1;
+    }
+    .search-wrap {
+      width: min(900px, 100%);
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      background: #fff;
+      padding: 10px;
+      border-radius: 14px;
+      box-shadow: 0 18px 60px rgba(0,0,0,0.22);
+    }
+    .search-wrap input {
+      border: 0;
+      padding: 16px 18px;
+      font: inherit;
+      font-size: 1.1rem;
+      outline: none;
+      min-width: 0;
+    }
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #fff;
+      font: inherit;
+      font-weight: 800;
+      padding: 14px 22px;
+      cursor: pointer;
+    }
+    .container {
+      width: min(1120px, calc(100% - 32px));
+      margin: -34px auto 54px;
+    }
+    .results {
+      display: none;
+    }
+    .results.active {
+      display: block;
+    }
+    .status-banner {
+      border-radius: 12px 12px 0 0;
+      color: #fff;
+      padding: 18px 22px;
+      font-size: 1.15rem;
+      font-weight: 800;
+    }
+    .status-banner.in_warehouse { background: #2563eb; }
+    .status-banner.in_transit,
+    .status-banner.out_for_delivery { background: #d97706; }
+    .status-banner.delivered { background: #16a34a; }
+    .status-banner.failed,
+    .status-banner.returned { background: #dc2626; }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      padding: 24px;
+      margin-bottom: 22px;
+    }
+    .result-card {
+      border-radius: 0 0 12px 12px;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .info-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .info-card h3 {
+      margin: 0 0 12px;
+      color: #475569;
+      font-size: 1rem;
+    }
+    .info-card p {
+      margin: 6px 0;
+      color: #0f172a;
+    }
+    .timeline {
+      position: relative;
+      margin-top: 12px;
+      padding-left: 18px;
+    }
+    .timeline::before {
+      content: "";
+      position: absolute;
+      left: 37px;
+      top: 16px;
+      bottom: 16px;
+      width: 3px;
+      background: #cbd5e1;
+    }
+    .step {
+      position: relative;
+      display: grid;
+      grid-template-columns: 64px 1fr;
+      gap: 16px;
+      padding: 0 0 28px;
+    }
+    .circle {
+      position: relative;
+      z-index: 1;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      background: #94a3b8;
+      border: 4px solid #fff;
+      box-shadow: 0 0 0 2px #cbd5e1;
+      font-size: 1.2rem;
+    }
+    .step.completed .circle {
+      background: #16a34a;
+      box-shadow: 0 0 0 2px #16a34a;
+    }
+    .step.current .circle {
+      background: #2563eb;
+      box-shadow: 0 0 0 2px #2563eb, 0 0 0 8px #2563eb22;
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    .step.future .circle {
+      background: #cbd5e1;
+      color: #64748b;
+    }
+    .step h3 {
+      margin: 2px 0 4px;
+      font-size: 1.05rem;
+    }
+    .location {
+      color: #334155;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .time {
+      color: #64748b;
+      font-size: 0.92rem;
+    }
+    .attempts table {
+      width: 100%;
+      border-collapse: collapse;
+      overflow: hidden;
+      border-radius: 10px;
+    }
+    .attempts th,
+    .attempts td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .attempts th {
+      background: #f8fafc;
+      color: #64748b;
+    }
+    .message {
+      margin-top: 24px;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      padding: 22px;
+      color: #dc2626;
+      font-weight: 800;
+    }
+    .confetti {
+      pointer-events: none;
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      z-index: 100;
+    }
+    .confetti span {
+      position: absolute;
+      top: -20px;
+      width: 10px;
+      height: 16px;
+      animation: fall 2.6s linear forwards;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+    @keyframes fall {
+      to { transform: translateY(110vh) rotate(720deg); opacity: 0.9; }
+    }
+    @media (max-width: 820px) {
+      .search-wrap { grid-template-columns: 1fr; }
+      .info-grid { grid-template-columns: 1fr; }
+      .container { margin-top: -24px; }
+    }
+  </style>
+</head>
+<body>
+  <section class="hero">
+    <h1>&#128230; Track Your Shipment</h1>
+    <p>Enter your tracking ID to see the latest status, route, delivery attempts, and full journey timeline.</p>
+    <form id="trackForm" class="search-wrap">
+      <input id="trackingId" placeholder="Enter Tracking ID" autocomplete="off" required>
+      <button class="btn" type="submit">Track Shipment</button>
+    </form>
+  </section>
+
+  <main class="container">
+    <section id="results" class="results">
+      <div id="statusBanner" class="status-banner"></div>
+      <div class="card result-card">
+        <div id="infoGrid" class="info-grid"></div>
+      </div>
+      <div class="card">
+        <h2>Journey Timeline</h2>
+        <div id="timeline" class="timeline"></div>
+      </div>
+      <div id="attemptsSection" class="card attempts"></div>
+    </section>
+    <div id="message"></div>
+  </main>
+
+  <div id="confetti" class="confetti"></div>
+  <script src="/js/toast.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('id')) {
+      document.getElementById('trackingId').value = params.get('id');
+      searchTracking(params.get('id'));
+    }
+
+    document.getElementById('trackForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      searchTracking(document.getElementById('trackingId').value.trim());
+    });
+
+    async function searchTracking(id) {
+      if (!id) return;
+      document.getElementById('message').innerHTML = '';
+      document.getElementById('results').classList.remove('active');
+      try {
+        const response = await fetch('/api/tracking/' + encodeURIComponent(id));
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.message || 'Tracking ID not found');
+        renderResult(id, data);
+        showToast('Tracking details loaded', 'success');
+      } catch (err) {
+        document.getElementById('message').innerHTML = `<div class="message">${escapeHtml(err.message)}</div>`;
+        showToast(err.message || 'Tracking failed', 'error');
+      }
+    }
+
+    function renderResult(id, data) {
+      const status = data.status || data.parcel?.status || 'in_warehouse';
+      const sender = data.sender || data.details?.sender || {};
+      const receiver = data.receiver || data.details?.receiver || {};
+      const parcel = data.parcel || {};
+      const details = data.details || {};
+      const timeline = normalizeTimeline(data.timeline || data.journey || [], status, sender, receiver);
+
+      const banner = document.getElementById('statusBanner');
+      banner.className = 'status-banner ' + status;
+      banner.textContent = `${id} - ${formatStatus(status)}`;
+
+      document.getElementById('infoGrid').innerHTML = `
+        <article class="info-card">
+          <h3>Sender</h3>
+          <p><strong>${escapeHtml(sender.name || '-')}</strong></p>
+          <p>${escapeHtml(sender.city || '-')}</p>
+        </article>
+        <article class="info-card">
+          <h3>Receiver</h3>
+          <p><strong>${escapeHtml(receiver.name || '-')}</strong></p>
+          <p>${escapeHtml(receiver.city || '-')}</p>
+          <p>${escapeHtml(receiver.phone || '')}</p>
+          <p>${escapeHtml(receiver.address || '')}</p>
+        </article>
+        <article class="info-card">
+          <h3>Parcel Details</h3>
+          <p>Status: <strong>${escapeHtml(formatStatus(status))}</strong></p>
+          <p>Weight: ${escapeHtml(details.weight || '-')} kg</p>
+          <p>Fragile: ${details.isFragile ? 'Yes' : 'No'}</p>
+          <p>Created: ${escapeHtml(formatDate(parcel.createdAt))}</p>
+        </article>
+      `;
+
+      document.getElementById('timeline').innerHTML = timeline.map((step) => `
+        <div class="step ${step.state}">
+          <div class="circle">${step.icon}</div>
+          <div>
+            <h3>${escapeHtml(step.title)}</h3>
+            <div class="location">${escapeHtml(step.location)}</div>
+            <div class="time">${escapeHtml(step.time)}</div>
+          </div>
+        </div>
+      `).join('');
+
+      renderAttempts(data.attempts || data.deliveryAttempts || []);
+      document.getElementById('results').classList.add('active');
+      if (status === 'delivered') runConfetti();
+    }
+
+    function normalizeTimeline(raw, status, sender, receiver) {
+      const icons = ['&#127961;', '&#127981;', '&#128230;', '&#128666;', '&#127968;'];
+      const titles = ['Origin City', 'Warehouse', 'Parcel Stored', 'In Transit', 'Destination'];
+      const fallback = [
+        { title: titles[0], location: sender.city || 'Origin city', icon: icons[0] },
+        { title: titles[1], location: 'Warehouse processing', icon: icons[1] },
+        { title: titles[2], location: 'Room assignment', icon: icons[2] },
+        { title: titles[3], location: 'Truck movement', icon: icons[3] },
+        { title: titles[4], location: receiver.city || 'Destination', icon: icons[4] },
+      ];
+      const steps = raw.length ? raw.map((item, index) => ({
+        title: item.event || titles[Math.min(index, titles.length - 1)],
+        location: item.stop || item.location || '-',
+        time: formatDate(item.timestamp || item.time),
+        icon: iconFor(item.type, index),
+      })) : fallback.map((step) => ({ ...step, time: '-' }));
+
+      const currentIndex = status === 'delivered' ? steps.length - 1
+        : status === 'in_transit' || status === 'out_for_delivery' ? Math.min(steps.length - 1, 3)
+        : status === 'failed' || status === 'returned' ? Math.min(steps.length - 1, 3)
+        : Math.min(steps.length - 1, 2);
+
+      return steps.map((step, index) => ({
+        ...step,
+        state: status === 'delivered' || index < currentIndex ? 'completed' : index === currentIndex ? 'current' : 'future',
+      }));
+    }
+
+    function renderAttempts(attempts) {
+      const section = document.getElementById('attemptsSection');
+      if (!attempts.length) {
+        section.innerHTML = '';
+        section.style.display = 'none';
+        return;
+      }
+      section.style.display = 'block';
+      section.innerHTML = `
+        <h2>Delivery Attempts</h2>
+        <table>
+          <thead><tr><th>Date</th><th>Status</th><th>Reason</th></tr></thead>
+          <tbody>${attempts.map((attempt) => `
+            <tr>
+              <td>${escapeHtml(formatDate(attempt.attemptAt || attempt.attemptedAt || attempt.date || attempt.timestamp))}</td>
+              <td>${escapeHtml(attempt.status || '-')}</td>
+              <td>${escapeHtml(attempt.notes || attempt.reason || '-')}</td>
+            </tr>
+          `).join('')}</tbody>
+        </table>
+      `;
+    }
+
+    function runConfetti() {
+      const wrap = document.getElementById('confetti');
+      wrap.innerHTML = '';
+      const colors = ['#16a34a', '#2563eb', '#d97706', '#dc2626'];
+      for (let i = 0; i < 70; i += 1) {
+        const piece = document.createElement('span');
+        piece.style.left = Math.random() * 100 + 'vw';
+        piece.style.background = colors[i % colors.length];
+        piece.style.animationDelay = Math.random() * 0.8 + 's';
+        piece.style.animationDuration = 2 + Math.random() * 1.6 + 's';
+        wrap.appendChild(piece);
+      }
+      setTimeout(() => { wrap.innerHTML = ''; }, 4200);
+    }
+
+    function iconFor(type, index) {
+      const key = String(type || '').toLowerCase();
+      if (key.includes('city')) return '&#127961;';
+      if (key.includes('warehouse')) return '&#127981;';
+      if (key.includes('room') || key.includes('status')) return '&#128230;';
+      if (key.includes('truck')) return '&#128666;';
+      if (key.includes('customer')) return '&#127968;';
+      return ['&#127961;', '&#127981;', '&#128230;', '&#128666;', '&#127968;'][Math.min(index, 4)];
+    }
+
+    function formatStatus(status) {
+      return String(status || '-').replace(/_/g, ' ');
+    }
+
+    function formatDate(value) {
+      if (!value) return '-';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+    }
+
+    function escapeHtml(value) {
+      if (value == null) return '';
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]);
+    }
+  </script>
+</body>
+</html>

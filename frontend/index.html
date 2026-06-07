@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ShipTrack</title>
+  <script>
+    function parseJwt(token) {
+      try {
+        let payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (payload.length % 4) payload += '=';
+        return JSON.parse(atob(payload));
+      } catch (err) {
+        return {};
+      }
+    }
+
+    const token = localStorage.getItem('shiptrack_token');
+    const storedRole = localStorage.getItem('shiptrack_role');
+    const payload = parseJwt(token || '');
+    const role = payload.role || storedRole;
+
+    if (token && role === 'admin') {
+      window.location.replace('/admin/dashboard.html');
+    } else if (token && role === 'customer') {
+      window.location.replace('/customer/dashboard.html');
+    } else {
+      window.location.replace('/login.html');
+    }
+  </script>
+</head>
+<body>
+  Redirecting to ShipTrack...
+</body>
+</html>

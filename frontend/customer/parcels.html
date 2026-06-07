@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Parcels | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/customer/customer.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/customer/customer.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['customer']); ShipTrack.initTopbar(); requireCustomer(); loadCustomerSidebar('parcels.html');</script>
+<main class="customer-main">
+  <div class="page-header">
+    <div>
+      <h1>My Parcels</h1>
+      <p class="muted">Open a parcel card to see its details and journey.</p>
+    </div>
+  </div>
+  <section id="parcelList" class="parcel-grid"></section>
+</main>
+<script>
+async function loadParcels() {
+  showSpinner();
+  try {
+    const data = await fetchCustomer('/api/customer/parcels');
+    renderParcels(data.parcels || []);
+    const openId = new URLSearchParams(window.location.search).get('open');
+    if (openId) setTimeout(() => toggleParcel(openId), 50);
+  } catch (err) {
+    showToast(err.message || 'Failed to load parcels', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderParcels(parcels) {
+  const target = document.getElementById('parcelList');
+  if (!parcels.length) {
+    target.innerHTML = '<div class="card empty">No parcels are linked to your account yet.</div>';
+    return;
+  }
+
+  target.innerHTML = parcels.map((parcel) => {
+    const details = parcel.details || parcel;
+    return `
+      <article class="parcel-card" id="card-${escapeHtml(parcel.tracking_id)}" onclick="toggleParcel('${escapeHtml(parcel.tracking_id)}')">
+        <div class="parcel-title">
+          <strong>${escapeHtml(parcel.tracking_id)}</strong>
+          ${badge(parcel.status)}
+        </div>
+          <div class="route">${escapeHtml(details.senderCity || details.sender_city || '-')} &rarr; ${escapeHtml(details.receiverCity || details.receiver_city || '-')}</div>
+        <p class="muted" style="margin:10px 0 0">${escapeHtml(formatDate(parcel.created_at))}</p>
+        <div class="details" id="details-${escapeHtml(parcel.tracking_id)}">
+          <div class="detail-grid">
+            <div><strong>Sender</strong><br>${escapeHtml(details.senderName || details.sender_name || '-')}</div>
+            <div><strong>Receiver</strong><br>${escapeHtml(details.receiverName || details.receiver_name || '-')}</div>
+            <div><strong>Phone</strong><br>${escapeHtml(details.receiverPhone || details.receiver_phone || '-')}</div>
+            <div><strong>Address</strong><br>${escapeHtml(details.receiverAddress || '-')}</div>
+            <div><strong>Room</strong><br>${escapeHtml(parcel.room?.code || '-')}</div>
+            <div><strong>Truck</strong><br>${escapeHtml(parcel.truck?.license_plate || '-')}</div>
+          </div>
+          <div class="timeline-holder" style="margin-top:14px">Loading journey...</div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+async function toggleParcel(trackingId) {
+  const card = document.getElementById('card-' + trackingId);
+  if (!card) return;
+  card.classList.toggle('expanded');
+  if (!card.classList.contains('expanded')) return;
+
+  const holder = card.querySelector('.timeline-holder');
+  if (holder.dataset.loaded === '1') return;
+  try {
+    const data = await fetchCustomer('/api/customer/parcels/' + encodeURIComponent(trackingId));
+    holder.dataset.loaded = '1';
+    holder.innerHTML = renderTimeline(data.parcel?.journey || []);
+  } catch (err) {
+    holder.innerHTML = `<div class="message error">${escapeHtml(err.message || 'Failed to load journey')}</div>`;
+  }
+}
+
+loadParcels();
+</script>
+</body>
+</html>

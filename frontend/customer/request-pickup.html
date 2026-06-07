@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Request Pickup | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/customer/customer.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .pickup-form { display:grid; gap:22px; }
+    .section-card { background:#fff; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,0.08); padding:24px; border-left:6px solid #2563eb; }
+    .section-card.green { border-left-color:#16a34a; }
+    .section-card.orange { border-left-color:#d97706; }
+    .section-card h2 { display:flex; align-items:center; gap:8px; margin-bottom:18px; }
+    .type-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; }
+    .type-card { border:2px solid #e2e8f0; border-radius:12px; background:#fff; padding:16px; cursor:pointer; font-weight:700; text-align:center; }
+    .type-card.active { border-color:#2563eb; background:#eff6ff; color:#1d4ed8; }
+    .toggle-row { display:flex; align-items:center; gap:12px; padding-top:28px; }
+    .toggle { width:46px; height:24px; border-radius:999px; background:#cbd5e1; position:relative; cursor:pointer; }
+    .toggle::after { content:""; position:absolute; width:18px; height:18px; border-radius:50%; background:#fff; left:3px; top:3px; transition:transform .2s; }
+    .toggle.active { background:#2563eb; }
+    .toggle.active::after { transform:translateX(22px); }
+    .submit-btn { width:100%; padding:14px; font-size:1.05rem; }
+    .submit-btn:disabled { opacity:.55; cursor:not-allowed; }
+    .success-card, .error-card { text-align:center; border-radius:14px; padding:38px 24px; box-shadow:0 2px 8px rgba(0,0,0,0.08); }
+    .success-card { background:#f0fdf4; color:#14532d; border:1px solid #bbf7d0; }
+    .error-card { background:#fef2f2; color:#991b1b; border:1px solid #fecaca; }
+    .checkmark { font-size:4rem; animation:pop .45s ease; }
+    .pickup-id { color:#2563eb; font-size:1.35rem; font-weight:800; margin:14px 0; }
+    @keyframes pop { from { transform:scale(.5); opacity:.3; } to { transform:scale(1); opacity:1; } }
+  </style>
+</head>
+<body>
+<script src="/customer/customer.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['customer']); ShipTrack.initTopbar(); requireCustomer(); loadCustomerSidebar('request-pickup.html');</script>
+
+<main class="customer-main">
+  <div class="page-header">
+    <div>
+      <h1>&#128230; Request a Pickup</h1>
+      <p class="muted">We'll send a rider to collect your parcel from your doorstep</p>
+    </div>
+  </div>
+
+  <div id="messageArea"></div>
+
+  <form id="pickupForm" class="pickup-form">
+    <section class="section-card">
+      <h2>&#128205; Pickup Location</h2>
+      <div class="form-grid">
+        <div><label for="senderName">Your Name</label><input id="senderName" required></div>
+        <div><label for="senderPhone">Your Phone</label><input id="senderPhone" required></div>
+        <div class="full"><label for="pickupAddress">Pickup Address</label><textarea id="pickupAddress" rows="3" required></textarea></div>
+        <div><label for="pickupCity">Pickup City</label><input id="pickupCity" required></div>
+        <div>
+          <label for="preferredTime">Preferred Time</label>
+          <select id="preferredTime" required>
+            <option value="Morning (9am-12pm)">Morning (9am-12pm)</option>
+            <option value="Afternoon (12pm-4pm)">Afternoon (12pm-4pm)</option>
+            <option value="Evening (4pm-8pm)">Evening (4pm-8pm)</option>
+            <option value="Anytime">Anytime</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-card green">
+      <h2>&#127968; Delivery Destination</h2>
+      <div class="form-grid">
+        <div><label for="receiverName">Receiver Name</label><input id="receiverName" required></div>
+        <div><label for="receiverPhone">Receiver Phone</label><input id="receiverPhone" required></div>
+        <div><label for="receiverCity">Receiver City</label><input id="receiverCity" required></div>
+        <div class="full"><label for="receiverAddress">Receiver Full Address</label><textarea id="receiverAddress" rows="3" required></textarea></div>
+      </div>
+    </section>
+
+    <section class="section-card orange">
+      <h2>&#128230; About Your Parcel</h2>
+      <div class="form-grid">
+        <div><label for="weight">Weight (kg)</label><input id="weight" type="number" min="0.1" step="0.1" required></div>
+        <div class="toggle-row"><span>Fragile?</span><button id="fragileToggle" class="toggle" type="button" aria-label="Toggle fragile"></button><strong id="fragileText">No</strong></div>
+        <div class="full">
+          <label>Parcel Type</label>
+          <div class="type-grid" id="typeGrid">
+            <button class="type-card active" type="button" data-type="normal">&#128230;<br>Normal</button>
+            <button class="type-card" type="button" data-type="fragile">&#9888;<br>Fragile</button>
+            <button class="type-card" type="button" data-type="cold">&#10052;<br>Cold</button>
+            <button class="type-card" type="button" data-type="oversized">&#128208;<br>Oversized</button>
+          </div>
+        </div>
+        <div class="full"><label for="notes">Special Instructions</label><textarea id="notes" rows="3"></textarea></div>
+      </div>
+    </section>
+
+    <button id="submitBtn" class="btn submit-btn" type="submit" disabled>&#128757; Request Pickup</button>
+  </form>
+</main>
+
+<script>
+let selectedType = 'normal';
+let isFragile = false;
+
+function requiredFilled() {
+  return ['senderName','senderPhone','pickupAddress','pickupCity','receiverName','receiverPhone','receiverCity','receiverAddress','weight']
+    .every((id) => document.getElementById(id).value.trim());
+}
+
+function updateSubmitState() {
+  document.getElementById('submitBtn').disabled = !requiredFilled();
+}
+
+async function loadProfile() {
+  document.getElementById('senderName').value = localStorage.getItem('shiptrack_full_name') || '';
+  try {
+    const me = await fetchCustomer('/api/auth/me');
+    document.getElementById('senderName').value = me.full_name || me.user?.full_name || document.getElementById('senderName').value;
+    document.getElementById('senderPhone').value = me.phone || me.user?.phone || '';
+  } catch (err) {
+    showToast('Profile phone could not be loaded', 'warning');
+  } finally {
+    updateSubmitState();
+  }
+}
+
+function showSuccess(id) {
+  document.getElementById('pickupForm').style.display = 'none';
+  document.getElementById('messageArea').innerHTML = `
+    <div class="success-card">
+      <div class="checkmark">&#9989;</div>
+      <h2>Pickup Request Submitted!</h2>
+      <div class="pickup-id">Pickup ID: ${escapeHtml(id)}</div>
+      <p>A rider will be assigned to your request within 2 hours.</p>
+      <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:18px">
+        <button class="btn" type="button" onclick="window.location.href='/customer/my-pickups.html'">Track This Pickup</button>
+        <button class="btn secondary" type="button" onclick="window.location.reload()">Request Another</button>
+      </div>
+    </div>
+  `;
+}
+
+function showError(message) {
+  document.getElementById('messageArea').innerHTML = `<div class="error-card"><strong>Request failed</strong><p>${escapeHtml(message)}</p></div>`;
+}
+
+document.getElementById('fragileToggle').addEventListener('click', () => {
+  isFragile = !isFragile;
+  document.getElementById('fragileToggle').classList.toggle('active', isFragile);
+  document.getElementById('fragileText').textContent = isFragile ? 'Yes' : 'No';
+  if (isFragile) selectType('fragile');
+});
+
+function selectType(type) {
+  selectedType = type;
+  document.querySelectorAll('.type-card').forEach((card) => card.classList.toggle('active', card.dataset.type === type));
+}
+
+document.getElementById('typeGrid').addEventListener('click', (event) => {
+  const button = event.target.closest('.type-card');
+  if (button) selectType(button.dataset.type);
+});
+
+document.querySelectorAll('input, textarea, select').forEach((el) => el.addEventListener('input', updateSubmitState));
+
+document.getElementById('pickupForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!requiredFilled()) {
+    showToast('Please fill all required fields', 'warning');
+    return;
+  }
+  const button = document.getElementById('submitBtn');
+  button.disabled = true;
+  showSpinner();
+  try {
+    const data = await fetchCustomer('/api/pickups', {
+      method: 'POST',
+      body: JSON.stringify({
+        sender_name: document.getElementById('senderName').value.trim(),
+        sender_phone: document.getElementById('senderPhone').value.trim(),
+        pickup_address: document.getElementById('pickupAddress').value.trim(),
+        pickup_city: document.getElementById('pickupCity').value.trim(),
+        receiver_name: document.getElementById('receiverName').value.trim(),
+        receiver_phone: document.getElementById('receiverPhone').value.trim(),
+        receiver_city: document.getElementById('receiverCity').value.trim(),
+        receiver_address: document.getElementById('receiverAddress').value.trim(),
+        parcel_weight: Number(document.getElementById('weight').value),
+        is_fragile: isFragile,
+        room_type_needed: selectedType,
+        special_notes: document.getElementById('notes').value.trim(),
+        preferred_time: document.getElementById('preferredTime').value,
+      }),
+    });
+    showSuccess(data.pickupTrackingId);
+  } catch (err) {
+    showError(err.message || 'Unable to create pickup request');
+    showToast(err.message || 'Unable to create pickup request', 'error');
+    button.disabled = false;
+  } finally {
+    hideSpinner();
+  }
+});
+
+loadProfile();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.log
+.DS_Store
+test-db.js
+check-db.js
+dist/
+build/
+coverage/

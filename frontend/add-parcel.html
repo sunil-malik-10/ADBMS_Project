@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Add Parcel - ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/app.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: 260px;
+      background: #0f172a;
+      color: #fff;
+      padding: 28px 0;
+    }
+    .logo {
+      font-size: 1.45rem;
+      font-weight: 800;
+      padding: 0 30px 24px;
+    }
+    .sidebar a {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      color: #cbd5e1;
+      text-decoration: none;
+      padding: 14px 30px;
+      border-left: 4px solid transparent;
+      font-weight: 700;
+    }
+    .sidebar a.active,
+    .sidebar a:hover {
+      background: #1e293b;
+      color: #fff;
+      border-left-color: #2563eb;
+    }
+    .main {
+      margin-left: 260px;
+      padding: 34px 42px 50px;
+    }
+    .page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 2rem; }
+    h2 { margin: 0 0 18px; font-size: 1.2rem; }
+    .muted { color: #64748b; }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      padding: 24px;
+      margin-bottom: 22px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 18px;
+    }
+    .full { grid-column: 1 / -1; }
+    label {
+      display: block;
+      font-weight: 800;
+      color: #475569;
+      margin-bottom: 7px;
+    }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 11px 13px;
+      font: inherit;
+      color: #0f172a;
+      background: #fff;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px #2563eb1a;
+    }
+    .helper-text {
+      margin-top: 6px;
+      color: #64748b;
+      font-size: 0.86rem;
+      line-height: 1.4;
+    }
+    .link-status {
+      margin-top: 18px;
+      border-radius: 10px;
+      padding: 14px;
+      line-height: 1.5;
+      text-align: left;
+    }
+    .link-status.linked {
+      background: #dcfce7;
+      border: 1px solid #86efac;
+      color: #166534;
+    }
+    .link-status.unlinked {
+      background: #dbeafe;
+      border: 1px solid #93c5fd;
+      color: #1e3a8a;
+    }
+    .truck-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+    .btn {
+      border: 0;
+      border-radius: 8px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 800;
+      cursor: pointer;
+      padding: 11px 16px;
+      font: inherit;
+      white-space: nowrap;
+    }
+    .btn.secondary { background: #e2e8f0; color: #0f172a; }
+    .btn.success { background: #16a34a; }
+    .btn.warning { background: #d97706; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .inline-form {
+      display: none;
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    .inline-form.active { display: block; }
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+      font-weight: 800;
+    }
+    .toggle input { display: none; }
+    .switch {
+      width: 52px;
+      height: 30px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      position: relative;
+      transition: background 0.18s;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.18s;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    }
+    .toggle input:checked + .switch {
+      background: #d97706;
+    }
+    .toggle input:checked + .switch::after {
+      transform: translateX(22px);
+    }
+    .room-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 14px;
+    }
+    .room-card {
+      border: 2px solid #e2e8f0;
+      background: #fff;
+      border-radius: 12px;
+      padding: 16px;
+      cursor: pointer;
+      min-height: 112px;
+      display: grid;
+      align-content: center;
+      gap: 8px;
+      text-align: center;
+      transition: border 0.15s, transform 0.15s, background 0.15s;
+    }
+    .room-card:hover {
+      transform: translateY(-2px);
+      border-color: #93c5fd;
+    }
+    .room-card.active {
+      border-color: #2563eb;
+      background: #eff6ff;
+    }
+    .room-card .icon { font-size: 1.8rem; }
+    .ai-box {
+      display: none;
+      margin-top: 16px;
+      border-radius: 12px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      padding: 16px;
+      color: #1e3a8a;
+      line-height: 1.5;
+    }
+    .ai-box.active { display: block; }
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .modal {
+      position: fixed;
+      inset: 0 !important;
+      width: 100vw;
+      height: 100vh;
+      background: rgba(15, 23, 42, 0.52);
+      display: none;
+      place-items: center;
+      padding: 20px;
+      z-index: 1000;
+    }
+    .modal.active { display: grid; }
+    .modal-card {
+      width: min(520px, 100%);
+      background: #fff;
+      border-radius: 14px;
+      box-shadow: 0 24px 70px rgba(15, 23, 42, 0.3);
+      padding: 30px;
+      text-align: center;
+    }
+    .checkmark {
+      width: 72px;
+      height: 72px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: #16a34a22;
+      color: #16a34a;
+      margin: 0 auto 18px;
+      font-size: 2.2rem;
+      font-weight: 900;
+    }
+    .tracking-code {
+      font-size: 1.7rem;
+      font-weight: 900;
+      color: #2563eb;
+      margin: 12px 0;
+      word-break: break-word;
+    }
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 22px;
+    }
+    @media (max-width: 860px) {
+      .sidebar { position: static; width: 100%; }
+      .main { margin-left: 0; padding: 24px 16px; }
+      .truck-row, .actions { grid-template-columns: 1fr; flex-direction: column; }
+      .btn { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="logo">&#128230; ShipTrack</div>
+    <a href="/admin/dashboard.html">&#128202; Dashboard</a>
+    <a href="/add-parcel.html" class="active">&#10133; Add Parcel</a>
+    <a href="/tracking.html">&#128269; Track Parcel</a>
+    <a href="/admin/warehouse.html">&#127981; Warehouse</a>
+    <a href="/admin/trucks.html">&#128666; Trucks</a>
+  </aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <h1>Add Parcel</h1>
+        <p class="muted">Create a parcel, assign a truck, and let AI suggest the best room.</p>
+      </div>
+    </div>
+
+    <form id="parcelForm">
+      <section class="card">
+        <h2>1. Truck Selection</h2>
+        <div class="truck-row">
+          <div>
+            <label for="truckSelect">Select Truck</label>
+            <select id="truckSelect" required>
+              <option value="">Loading trucks...</option>
+            </select>
+          </div>
+          <button id="showTruckForm" class="btn secondary" type="button">Add New Truck</button>
+        </div>
+        <div id="newTruckForm" class="inline-form">
+          <div class="grid">
+            <div>
+              <label for="newPlate">License Plate</label>
+              <input id="newPlate">
+            </div>
+            <div>
+              <label for="newDriver">Driver Name</label>
+              <input id="newDriver">
+            </div>
+            <div style="align-self:end">
+              <button id="saveTruck" class="btn" type="button">Save Truck</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. Sender Information</h2>
+        <div class="grid">
+          <div><label for="senderName">Sender Full Name</label><input id="senderName" required></div>
+          <div><label for="senderCity">Sender City</label><input id="senderCity" required></div>
+          <div><label for="senderPhone">Sender Phone</label><input id="senderPhone"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>3. Receiver Information</h2>
+        <div class="grid">
+          <div><label for="receiverName">Receiver Full Name</label><input id="receiverName" required></div>
+          <div>
+            <label for="receiverPhone">Receiver Phone</label>
+            <input id="receiverPhone" required>
+            <div class="helper-text">If receiver has a ShipTrack account with this number, parcel will appear on their dashboard automatically</div>
+          </div>
+          <div><label for="receiverCity">Receiver City</label><input id="receiverCity" required></div>
+          <div>
+            <label for="receiverEmail">Receiver Email</label>
+            <input id="receiverEmail" type="email">
+            <div class="helper-text">Optional: Used to link to customer account</div>
+          </div>
+          <div class="full"><label for="receiverAddress">Receiver Full Address</label><input id="receiverAddress" required></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>4. Parcel Details</h2>
+        <div class="grid">
+          <div>
+            <label for="weight">Weight (kg)</label>
+            <input id="weight" type="number" step="0.01" min="0.01" required>
+          </div>
+          <div>
+            <label>Is Fragile</label>
+            <label class="toggle">
+              <input id="isFragile" type="checkbox">
+              <span class="switch"></span>
+              <span id="fragileLabel">No</span>
+            </label>
+          </div>
+          <div class="full">
+            <label for="notes">Special Notes</label>
+            <textarea id="notes" rows="4" placeholder="Describe parcel handling needs"></textarea>
+          </div>
+          <div class="full">
+            <label>Room Type</label>
+            <div id="roomCards" class="room-cards">
+              <button class="room-card active" type="button" data-room-type="normal"><span class="icon">&#128230;</span><strong>Normal</strong></button>
+              <button class="room-card" type="button" data-room-type="fragile"><span class="icon">&#9888;</span><strong>Fragile</strong></button>
+              <button class="room-card" type="button" data-room-type="cold"><span class="icon">&#10052;</span><strong>Cold</strong></button>
+              <button class="room-card" type="button" data-room-type="oversized"><span class="icon">&#128208;</span><strong>Oversized</strong></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>5. AI Room Suggestion</h2>
+        <p class="muted">Let ShipTrack AI review weight, fragility, and description before you submit.</p>
+        <button id="aiRecommend" class="btn" type="button">&#129302; Get AI Recommendation</button>
+        <div id="aiBox" class="ai-box"></div>
+      </section>
+
+      <div class="actions">
+        <button class="btn secondary" type="reset">Reset</button>
+        <button id="submitParcel" class="btn success" type="submit">Create Parcel</button>
+      </div>
+    </form>
+  </main>
+
+  <div id="successModal" class="modal">
+    <div class="modal-card">
+      <div class="checkmark">&#10003;</div>
+      <h2>Parcel Added Successfully!</h2>
+      <div id="successTracking" class="tracking-code"></div>
+      <p id="successRoom" class="muted"></p>
+      <div id="linkStatus" class="link-status"></div>
+      <div class="modal-actions">
+        <button id="copyTracking" class="btn secondary" type="button">Copy Tracking ID</button>
+        <button id="trackParcel" class="btn" type="button">Track This Parcel</button>
+        <button id="addAnother" class="btn success" type="button">Add Another Parcel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/toast.js"></script>
+  <script>
+    let selectedRoomType = 'normal';
+    let lastTrackingId = '';
+
+    function getToken() {
+      return localStorage.getItem('shiptrack_token') || '';
+    }
+
+    function parseJwt(token) {
+      try {
+        let payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        while (payload.length % 4) payload += '=';
+        return JSON.parse(atob(payload));
+      } catch (err) {
+        return {};
+      }
+    }
+
+    function requireStaffOrAdmin() {
+      const token = getToken();
+      const role = parseJwt(token).role;
+      if (!token || (role !== 'admin' && role !== 'staff')) {
+        window.location.href = '/login.html';
+      }
+    }
+
+    async function fetchAuth(url, options = {}) {
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          Authorization: 'Bearer ' + getToken(),
+          'Content-Type': 'application/json',
+          ...(options.headers || {}),
+        },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message || 'Request failed');
+      return data;
+    }
+
+    function setBusy(button, busy, label) {
+      button.disabled = busy;
+      if (busy) {
+        button.dataset.original = button.textContent;
+        button.textContent = label || 'Working...';
+      } else {
+        button.textContent = button.dataset.original || button.textContent;
+      }
+    }
+
+    async function loadTrucks() {
+      const select = document.getElementById('truckSelect');
+      select.innerHTML = '<option value="">Loading trucks...</option>';
+      try {
+        const trucks = await fetchAuth('/api/trucks');
+        select.innerHTML = '<option value="">Select a truck</option>';
+        trucks.forEach((truck) => {
+          const opt = document.createElement('option');
+          opt.value = truck.id;
+          opt.textContent = `${truck.license_plate} - ${truck.driver_name}`;
+          select.appendChild(opt);
+        });
+      } catch (err) {
+        select.innerHTML = '<option value="">Unable to load trucks</option>';
+        showToast(err.message || 'Failed to load trucks', 'error');
+      }
+    }
+
+    async function addTruck() {
+      const plate = document.getElementById('newPlate').value.trim();
+      const driver = document.getElementById('newDriver').value.trim();
+      if (!plate || !driver) {
+        showToast('Enter license plate and driver name', 'warning');
+        return;
+      }
+      const button = document.getElementById('saveTruck');
+      setBusy(button, true, 'Saving...');
+      try {
+        const truck = await fetchAuth('/api/trucks', {
+          method: 'POST',
+          body: JSON.stringify({ license_plate: plate, driver_name: driver }),
+        });
+        showToast('Truck added', 'success');
+        document.getElementById('newTruckForm').classList.remove('active');
+        document.getElementById('newPlate').value = '';
+        document.getElementById('newDriver').value = '';
+        await loadTrucks();
+        document.getElementById('truckSelect').value = truck.id;
+      } catch (err) {
+        showToast(err.message || 'Failed to add truck', 'error');
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function getPayload() {
+      return {
+        senderName: document.getElementById('senderName').value.trim(),
+        senderCity: document.getElementById('senderCity').value.trim(),
+        senderPhone: document.getElementById('senderPhone').value.trim(),
+        receiverName: document.getElementById('receiverName').value.trim(),
+        receiverPhone: document.getElementById('receiverPhone').value.trim(),
+        receiverEmail: document.getElementById('receiverEmail').value.trim(),
+        receiverCity: document.getElementById('receiverCity').value.trim(),
+        receiverAddress: document.getElementById('receiverAddress').value.trim(),
+        weightKg: Number(document.getElementById('weight').value),
+        isFragile: document.getElementById('isFragile').checked,
+        specialNotes: document.getElementById('notes').value.trim(),
+        truckId: document.getElementById('truckSelect').value,
+        roomTypeNeeded: selectedRoomType,
+      };
+    }
+
+    async function getAiRecommendation() {
+      const payload = getPayload();
+      if (!payload.weightKg || payload.weightKg <= 0) {
+        showToast('Enter parcel weight first', 'warning');
+        return;
+      }
+      const button = document.getElementById('aiRecommend');
+      const box = document.getElementById('aiBox');
+      setBusy(button, true, 'Thinking...');
+      try {
+        const data = await fetchAuth('/api/ai/suggest-room', {
+          method: 'POST',
+          body: JSON.stringify({
+            weight: payload.weightKg,
+            isFragile: payload.isFragile,
+            description: payload.specialNotes || `${selectedRoomType} parcel`,
+          }),
+        });
+        const room = data.suggestedRoom || {};
+        box.classList.add('active');
+        box.innerHTML = `
+          <strong>AI Recommends: ${escapeHtml(room.code || room.room_code || 'Best available room')} (${escapeHtml(room.type || selectedRoomType)})</strong>
+          <br>Reason: ${escapeHtml(data.explanation || 'Best match based on current room availability and parcel requirements.')}
+        `;
+        if (room.type) selectRoomType(room.type);
+      } catch (err) {
+        showToast(err.message || 'AI recommendation failed', 'error');
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function selectRoomType(type) {
+      selectedRoomType = type;
+      document.querySelectorAll('.room-card').forEach((card) => {
+        card.classList.toggle('active', card.dataset.roomType === type);
+      });
+    }
+
+    async function submitParcel(event) {
+      event.preventDefault();
+      const payload = getPayload();
+      if (!payload.truckId) {
+        showToast('Please select a truck', 'warning');
+        return;
+      }
+      const button = document.getElementById('submitParcel');
+      setBusy(button, true, 'Creating...');
+      try {
+        const data = await fetchAuth('/api/parcels', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        lastTrackingId = data.trackingId || data.tracking_id || '';
+        document.getElementById('successTracking').textContent = lastTrackingId;
+        document.getElementById('successRoom').textContent = `Room Assigned: ${data.assignedRoom || data.roomAssigned || '-'}`;
+        const linkStatus = document.getElementById('linkStatus');
+        if (data.linkedToAccount === true) {
+          linkStatus.className = 'link-status linked';
+          linkStatus.innerHTML = '<strong>Parcel linked to customer account</strong><br>Customer will see this on their dashboard';
+        } else {
+          linkStatus.className = 'link-status unlinked';
+          linkStatus.innerHTML = `<strong>Parcel not linked to any account</strong><br>Customer can track with ID: ${escapeHtml(lastTrackingId)}<br>If they register with same phone/email, it will appear on their dashboard`;
+        }
+        document.getElementById('successModal').classList.add('active');
+      } catch (err) {
+        showToast(err.message || 'Failed to add parcel', 'error');
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function escapeHtml(value) {
+      if (value == null) return '';
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]);
+    }
+
+    requireStaffOrAdmin();
+    loadTrucks();
+
+    document.getElementById('showTruckForm').addEventListener('click', () => {
+      document.getElementById('newTruckForm').classList.toggle('active');
+    });
+    document.getElementById('saveTruck').addEventListener('click', addTruck);
+    document.getElementById('aiRecommend').addEventListener('click', getAiRecommendation);
+    document.getElementById('parcelForm').addEventListener('submit', submitParcel);
+    document.getElementById('isFragile').addEventListener('change', (event) => {
+      document.getElementById('fragileLabel').textContent = event.target.checked ? 'Yes' : 'No';
+      if (event.target.checked) selectRoomType('fragile');
+    });
+    document.getElementById('roomCards').addEventListener('click', (event) => {
+      const card = event.target.closest('.room-card');
+      if (card) selectRoomType(card.dataset.roomType);
+    });
+    document.getElementById('copyTracking').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(lastTrackingId);
+      showToast('Tracking ID copied', 'success');
+    });
+    document.getElementById('trackParcel').addEventListener('click', () => {
+      window.location.href = '/tracking.html?id=' + encodeURIComponent(lastTrackingId);
+    });
+    document.getElementById('addAnother').addEventListener('click', () => {
+      document.getElementById('successModal').classList.remove('active');
+      document.getElementById('parcelForm').reset();
+      document.getElementById('fragileLabel').textContent = 'No';
+      document.getElementById('aiBox').classList.remove('active');
+      selectRoomType('normal');
+      loadTrucks();
+    });
+  </script>
+</body>
+</html>

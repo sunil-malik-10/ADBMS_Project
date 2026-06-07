@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pickup Requests | ShipTrack Staff</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .muted { color:#64748b; }
+    .pickup-id { color:#2563eb; font-weight:700; }
+    .truncate { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .stat-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; margin-bottom:24px; }
+    .modal-content.wide { width:min(860px,100%); max-height:88vh; overflow:auto; }
+    .rider-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; margin-top:14px; }
+    .rider-card { display:block; border:1px solid #e2e8f0; border-radius:12px; padding:14px; cursor:pointer; background:#fff; }
+    .rider-card input { width:auto; margin-right:8px; }
+    .rider-card:has(input:checked) { border-color:#2563eb; background:#eff6ff; }
+    .detail-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; }
+    .detail-box { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; }
+    .timeline { display:grid; gap:10px; margin-top:12px; }
+    .timeline-step { display:flex; gap:10px; align-items:flex-start; }
+    .timeline-dot { width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:#e2e8f0; color:#64748b; font-weight:700; flex:0 0 26px; }
+    .timeline-step.done .timeline-dot { background:#16a34a; color:white; }
+  </style>
+</head>
+<body>
+<script src="/staff/staff.js"></script>
+<script src="/js/toast.js"></script>
+<script>
+function requireStaffOrAdmin() {
+  const token = staffToken();
+  const payload = parseStaffJwt(token);
+  const role = payload.role || staffRole();
+  if (!token || (payload.exp && payload.exp * 1000 < Date.now()) || !['staff', 'admin'].includes(role)) {
+    window.location.replace('/login.html');
+    return false;
+  }
+  if (payload.full_name) localStorage.setItem('shiptrack_full_name', payload.full_name);
+  return true;
+}
+ShipTrack.requireAuth(['staff', 'admin']);
+ShipTrack.initTopbar();
+if (requireStaffOrAdmin()) loadStaffSidebar('pickup-requests.html');
+</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Pickup Requests</h1>
+      <p style="color:#64748b; margin:8px 0 0">Assign riders, track pickup progress, and manage cancellations.</p>
+    </div>
+    <button id="refreshBtn" class="btn secondary" type="button">Refresh</button>
+  </div>
+
+  <section id="statsRow" class="stat-row"></section>
+
+  <section class="card">
+    <div class="toolbar">
+      <div class="filter-group" id="statusFilters">
+        <button class="filter-btn active" data-status="" type="button">All</button>
+        <button class="filter-btn" data-status="pending" type="button">Pending</button>
+        <button class="filter-btn" data-status="assigned" type="button">Assigned</button>
+        <button class="filter-btn" data-status="rider_on_way" type="button">Rider On Way</button>
+        <button class="filter-btn" data-status="picked_up" type="button">Picked Up</button>
+        <button class="filter-btn" data-status="at_warehouse" type="button">At Warehouse</button>
+      </div>
+    </div>
+    <div id="pickupTable"></div>
+  </section>
+</main>
+
+<div id="assignModal" class="modal hidden">
+  <div class="modal-content wide">
+    <h2 id="assignTitle">Assign Rider</h2>
+    <div id="assignSummary" class="detail-box"></div>
+    <div id="riderChoices"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" onclick="closeAssignModal()">Cancel</button>
+      <button id="assignBtn" class="btn" type="button" onclick="submitAssignment()">Assign</button>
+    </div>
+  </div>
+</div>
+
+<div id="detailModal" class="modal hidden">
+  <div class="modal-content wide">
+    <h2 id="detailTitle">Pickup Details</h2>
+    <div id="detailBody"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" onclick="closeDetailModal()">Close</button>
+      <button id="detailCancelBtn" class="btn danger hidden" type="button">Cancel Pickup</button>
+    </div>
+  </div>
+</div>
+
+<div id="cancelModal" class="modal hidden">
+  <div class="modal-content">
+    <h2>Cancel Pickup</h2>
+    <p id="cancelText" class="muted">Enter a reason for cancellation.</p>
+    <label for="cancelReason">Reason</label>
+    <textarea id="cancelReason" rows="3" placeholder="Cancelled by staff"></textarea>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" onclick="closeCancelModal()">Close</button>
+      <button id="confirmCancelBtn" class="btn danger" type="button" onclick="submitCancel()">Cancel Pickup</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let pickups = [];
+let currentStatus = '';
+let selectedPickup = null;
+let selectedRiderId = null;
+let cancelPickupId = null;
+
+const statusClass = {
+  pending: 'warning',
+  assigned: 'blue',
+  rider_on_way: 'orange',
+  picked_up: 'success',
+  at_warehouse: 'green',
+  cancelled: 'danger',
+};
+
+function statusBadge(status) {
+  return staffBadge(status, statusClass[status] || 'gray');
+}
+
+function fragileBadge(value) {
+  return value ? staffBadge('Fragile', 'warning') : staffBadge('Standard', 'gray');
+}
+
+async function loadPickups() {
+  showSpinner();
+  try {
+    const params = currentStatus ? new URLSearchParams({ status: currentStatus }) : new URLSearchParams({ status: 'all' });
+    pickups = await staffJson('/api/pickups?' + params.toString());
+    renderStats();
+    renderTable();
+  } catch (err) {
+    showToast(err.message || 'Failed to load pickup requests', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderStats() {
+  const count = (status) => pickups.filter((p) => p.status === status).length;
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card"><span class="stat-icon orange">&#9203;</span><div><div class="stat-label">Pending</div><div class="stat-value">${count('pending')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon blue">&#128757;</span><div><div class="stat-label">Assigned</div><div class="stat-value">${count('assigned') + count('rider_on_way')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon green">&#128230;</span><div><div class="stat-label">Picked Up</div><div class="stat-value">${count('picked_up') + count('at_warehouse')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon red">&#10006;</span><div><div class="stat-label">Cancelled</div><div class="stat-value">${count('cancelled')}</div></div></div>
+  `;
+}
+
+function renderTable() {
+  const target = document.getElementById('pickupTable');
+  if (!pickups.length) {
+    target.innerHTML = '<div class="empty">No pickup requests found.</div>';
+    return;
+  }
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead>
+        <tr><th>Pickup ID</th><th>Customer</th><th>Pickup Address</th><th>Receiver City</th><th>Parcel</th><th>Status</th><th>Requested</th><th>Rider</th><th>Actions</th></tr>
+      </thead>
+      <tbody>${pickups.map(renderRow).join('')}</tbody>
+    </table></div>
+  `;
+}
+
+function renderRow(pickup) {
+  const actions = [];
+  if (pickup.status === 'pending') {
+    actions.push(`<button class="btn small" type="button" onclick="openAssignModal(${pickup.id})">&#128757; Assign Rider</button>`);
+    actions.push(`<button class="btn small danger" type="button" onclick="openCancelModal(${pickup.id})">&#10006; Cancel</button>`);
+  } else if (pickup.status === 'assigned' || pickup.status === 'rider_on_way') {
+    actions.push(`<button class="btn small secondary" type="button" onclick="openDetailModal(${pickup.id})">&#128065; View Details</button>`);
+    actions.push(`<button class="btn small danger" type="button" onclick="openCancelModal(${pickup.id})">&#10006; Cancel</button>`);
+  } else {
+    actions.push(`<button class="btn small secondary" type="button" onclick="openDetailModal(${pickup.id})">&#128065; View Details</button>`);
+  }
+
+  return `
+    <tr>
+      <td class="pickup-id">${staffEscape(pickup.pickup_tracking_id)}</td>
+      <td>${staffEscape(pickup.customer_name || '-')}</td>
+      <td><div class="truncate" title="${staffEscape(pickup.pickup_address)}">${staffEscape(pickup.pickup_address)}</div></td>
+      <td>${staffEscape(pickup.receiver_city)}</td>
+      <td>${staffEscape(pickup.parcel_weight || '-')} kg ${fragileBadge(pickup.is_fragile)}</td>
+      <td>${statusBadge(pickup.status)}</td>
+      <td>${staffTimeAgo(pickup.requested_at)}</td>
+      <td>${staffEscape(pickup.rider_name || 'Unassigned')}</td>
+      <td><div class="actions">${actions.join('')}</div></td>
+    </tr>
+  `;
+}
+
+async function openAssignModal(id) {
+  selectedPickup = pickups.find((p) => Number(p.id) === Number(id));
+  selectedRiderId = null;
+  if (!selectedPickup) return;
+  document.getElementById('assignTitle').textContent = 'Assign Rider — ' + selectedPickup.pickup_tracking_id;
+  document.getElementById('assignSummary').innerHTML = `
+    <strong>${staffEscape(selectedPickup.pickup_address)}</strong><br>
+    <span class="muted">${staffEscape(selectedPickup.pickup_city)} • ${staffEscape(selectedPickup.parcel_weight || '-')} kg • ${selectedPickup.is_fragile ? 'Fragile' : 'Standard'}</span>
+  `;
+  document.getElementById('riderChoices').innerHTML = '<div class="empty">Loading riders...</div>';
+  document.getElementById('assignModal').classList.remove('hidden');
+  await loadRiderChoices(selectedPickup.pickup_city);
+}
+
+async function loadRiderChoices(city) {
+  const target = document.getElementById('riderChoices');
+  try {
+    let riders = await staffJson('/api/riders/available?city=' + encodeURIComponent(city || ''));
+    let warning = '';
+    if (!riders.length) {
+      warning = `<div class="detail-box" style="border-color:#d97706;color:#92400e">No riders available in ${staffEscape(city)}. Assign from other city?</div>`;
+      riders = await staffJson('/api/riders/available');
+    }
+    if (!riders.length) {
+      target.innerHTML = warning + '<div class="empty">No available riders right now.</div>';
+      return;
+    }
+    target.innerHTML = warning + `<div class="rider-grid">${riders.map((rider) => `
+      <label class="rider-card">
+        <input type="radio" name="rider" value="${rider.id}" onchange="selectedRiderId=${rider.id}">
+        <strong>&#128100; ${staffEscape(rider.full_name)}</strong>
+        <p>${staffBadge(rider.vehicle_type, 'blue')} ${staffBadge(rider.current_status, 'success')}</p>
+        <p>&#128205; ${staffEscape(rider.area_covered || '-')}</p>
+        <p>&#11088; ${staffEscape(rider.rating || '5.00')} &nbsp; &#128230; ${staffEscape(rider.total_pickups || rider.completed_pickups || 0)} pickups</p>
+      </label>
+    `).join('')}</div>`;
+  } catch (err) {
+    target.innerHTML = `<div class="empty">${staffEscape(err.message || 'Failed to load riders')}</div>`;
+  }
+}
+
+async function submitAssignment() {
+  if (!selectedPickup || !selectedRiderId) {
+    showToast('Please select a rider', 'warning');
+    return;
+  }
+  const button = document.getElementById('assignBtn');
+  button.disabled = true;
+  try {
+    const data = await staffJson('/api/pickups/' + selectedPickup.id + '/assign', {
+      method: 'PATCH',
+      body: JSON.stringify({ rider_id: selectedRiderId }),
+    });
+    showToast(data.warning || 'Rider assigned!', data.warning ? 'warning' : 'success');
+    closeAssignModal();
+    await loadPickups();
+  } catch (err) {
+    showToast(err.message || 'Failed to assign rider', 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function closeAssignModal() {
+  document.getElementById('assignModal').classList.add('hidden');
+  selectedPickup = null;
+  selectedRiderId = null;
+}
+
+function openDetailModal(id) {
+  const pickup = pickups.find((p) => Number(p.id) === Number(id));
+  if (!pickup) return;
+  document.getElementById('detailTitle').textContent = 'Pickup Details — ' + pickup.pickup_tracking_id;
+  document.getElementById('detailBody').innerHTML = renderDetails(pickup);
+  const cancelBtn = document.getElementById('detailCancelBtn');
+  cancelBtn.classList.toggle('hidden', !['pending', 'assigned'].includes(pickup.status));
+  cancelBtn.onclick = () => openCancelModal(pickup.id);
+  document.getElementById('detailModal').classList.remove('hidden');
+}
+
+function renderDetails(pickup) {
+  const steps = [
+    ['pending', 'Pickup requested', pickup.requested_at],
+    ['assigned', 'Rider assigned', pickup.assigned_at],
+    ['rider_on_way', 'Rider on way', pickup.pickup_scheduled_at],
+    ['picked_up', 'Picked up', pickup.picked_up_at],
+    ['at_warehouse', 'At warehouse', pickup.arrived_warehouse_at],
+  ];
+  return `
+    <div class="detail-grid">
+      <div class="detail-box"><h3>Customer</h3><p>${staffEscape(pickup.customer_name || '-')}</p><p>${staffEscape(pickup.sender_name)} • ${staffEscape(pickup.sender_phone)}</p></div>
+      <div class="detail-box"><h3>Pickup Address</h3><p>${staffEscape(pickup.pickup_address)}</p><p><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickup.pickup_address + ' ' + pickup.pickup_city)}" target="_blank">Open map</a></p></div>
+      <div class="detail-box"><h3>Receiver</h3><p>${staffEscape(pickup.receiver_name)} • ${staffEscape(pickup.receiver_phone)}</p><p>${staffEscape(pickup.receiver_address)}, ${staffEscape(pickup.receiver_city)}</p></div>
+      <div class="detail-box"><h3>Parcel</h3><p>${staffEscape(pickup.parcel_weight || '-')} kg ${fragileBadge(pickup.is_fragile)}</p><p>${staffBadge(pickup.room_type_needed, 'blue')}</p><p>${staffEscape(pickup.special_notes || '-')}</p></div>
+      <div class="detail-box"><h3>Rider</h3><p>${staffEscape(pickup.rider_name || 'Unassigned')}</p><p>${staffEscape(pickup.rider_email || '')}</p></div>
+    </div>
+    <h3>Status Timeline</h3>
+    <div class="timeline">${steps.map(([status, label, time]) => `
+      <div class="timeline-step ${time || pickup.status === status ? 'done' : ''}">
+        <span class="timeline-dot">${time || pickup.status === status ? '&#10003;' : ''}</span>
+        <div><strong>${label}</strong><br><span class="muted">${time ? staffFormatDate(time) : '-'}</span></div>
+      </div>
+    `).join('')}</div>
+  `;
+}
+
+function closeDetailModal() {
+  document.getElementById('detailModal').classList.add('hidden');
+}
+
+function openCancelModal(id) {
+  const pickup = pickups.find((item) => Number(item.id) === Number(id));
+  cancelPickupId = id;
+  document.getElementById('cancelReason').value = '';
+  document.getElementById('cancelText').textContent = pickup
+    ? `Cancel ${pickup.pickup_tracking_id}? Enter a reason for cancellation.`
+    : 'Enter a reason for cancellation.';
+  document.getElementById('cancelModal').classList.remove('hidden');
+}
+
+function closeCancelModal() {
+  document.getElementById('cancelModal').classList.add('hidden');
+  cancelPickupId = null;
+}
+
+async function submitCancel() {
+  if (!cancelPickupId) return;
+  const reason = document.getElementById('cancelReason').value.trim() || 'Cancelled by staff';
+  const button = document.getElementById('confirmCancelBtn');
+  button.disabled = true;
+  showSpinner();
+  try {
+    await staffJson('/api/pickups/' + cancelPickupId + '/cancel', {
+      method: 'PATCH',
+      body: JSON.stringify({ reason }),
+    });
+    showToast('Pickup cancelled', 'success');
+    closeCancelModal();
+    closeDetailModal();
+    await loadPickups();
+  } catch (err) {
+    showToast(err.message || 'Failed to cancel pickup', 'error');
+  } finally {
+    button.disabled = false;
+    hideSpinner();
+  }
+}
+
+document.getElementById('statusFilters').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-status]');
+  if (!button) return;
+  document.querySelectorAll('#statusFilters .filter-btn').forEach((btn) => btn.classList.remove('active'));
+  button.classList.add('active');
+  currentStatus = button.dataset.status;
+  loadPickups();
+});
+document.getElementById('refreshBtn').addEventListener('click', loadPickups);
+loadPickups();
+</script>
+</body>
+</html>

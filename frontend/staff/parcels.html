@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff Parcels | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/staff/staff.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['staff']); ShipTrack.initTopbar(); requireStaff(); loadStaffSidebar('parcels.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div><h1>Parcels</h1><p style="color:#64748b; margin:8px 0 0">Search parcels and update operational status.</p></div>
+    <button class="btn" type="button" onclick="window.location.href='/add-parcel.html'">+ Add Parcel</button>
+  </div>
+
+  <section class="card">
+    <div class="toolbar">
+      <input id="searchInput" class="search-input" type="search" placeholder="Search tracking ID, sender, receiver">
+      <div class="filter-group" id="statusFilters">
+        <button class="filter-btn active" data-status="" type="button">All</button>
+        <button class="filter-btn" data-status="in_warehouse" type="button">Warehouse</button>
+        <button class="filter-btn" data-status="in_transit" type="button">Transit</button>
+        <button class="filter-btn" data-status="out_for_delivery" type="button">Out</button>
+        <button class="filter-btn" data-status="delivered" type="button">Delivered</button>
+        <button class="filter-btn" data-status="failed" type="button">Failed</button>
+      </div>
+    </div>
+    <div id="parcelTable"></div>
+    <div class="pagination">
+      <button id="prevBtn" class="btn secondary small" type="button">Prev</button>
+      <span id="pageInfo"></span>
+      <button id="nextBtn" class="btn secondary small" type="button">Next</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const state = { search: '', status: '', page: 1, limit: 20, totalPages: 1 };
+const statuses = ['in_warehouse', 'in_transit', 'out_for_delivery', 'delivered', 'failed'];
+
+async function loadParcels() {
+  showSpinner();
+  try {
+    const data = await staffJson('/api/parcels?' + new URLSearchParams(state).toString());
+    state.page = data.page || state.page;
+    state.totalPages = data.totalPages || 1;
+    renderParcels(data.parcels || []);
+    updatePagination();
+  } catch (err) {
+    showToast(err.message || 'Failed to fetch parcels', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderParcels(parcels) {
+  const target = document.getElementById('parcelTable');
+  if (!parcels.length) {
+    target.innerHTML = '<div class="empty">No parcels found.</div>';
+    return;
+  }
+
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Tracking ID</th><th>Sender</th><th>Receiver</th><th>Status</th><th>Room</th><th>Truck</th><th>Actions</th></tr></thead>
+      <tbody>${parcels.map((parcel) => {
+        const id = staffEscape(parcel.tracking_id);
+        return `
+          <tr>
+            <td><strong>${id}</strong></td>
+            <td>${staffEscape(parcel.sender_name || parcel.senderName || '-')}</td>
+            <td>${staffEscape(parcel.receiver_name || parcel.receiverName || '-')}</td>
+            <td>${staffBadge(parcel.status)}</td>
+            <td>${staffEscape(parcel.room_code || '-')}</td>
+            <td>${staffEscape(parcel.license_plate || parcel.truck_id || '-')}</td>
+            <td>
+              <button class="btn icon secondary" type="button" title="View details" onclick="toggleDetails('${id}')">&#128065;</button>
+              <select aria-label="Update status" onchange="updateStatus('${id}', this.value)">
+                <option value="">Update status</option>
+                ${statuses.map((status) => `<option value="${status}">${status.replace(/_/g, ' ')}</option>`).join('')}
+              </select>
+            </td>
+          </tr>
+          <tr id="details-${id}" class="hidden"><td colspan="7"><div class="expanded-details">Loading...</div></td></tr>
+        `;
+      }).join('')}</tbody>
+    </table></div>`;
+}
+
+async function toggleDetails(trackingId) {
+  const row = document.getElementById('details-' + trackingId);
+  if (!row) return;
+  row.classList.toggle('hidden');
+  if (row.dataset.loaded) return;
+  try {
+    const data = await staffJson('/api/parcels/' + encodeURIComponent(trackingId));
+    const parcel = data.postgresData || {};
+    const detail = data.mongoData || {};
+    row.querySelector('.expanded-details').innerHTML = `
+      <strong>${staffEscape(trackingId)}</strong>
+      <p>Sender: ${staffEscape(detail.senderName || parcel.sender_name || '-')} (${staffEscape(detail.senderCity || '-')})</p>
+      <p>Receiver: ${staffEscape(detail.receiverName || parcel.receiver_name || '-')} (${staffEscape(detail.receiverCity || '-')})</p>
+      <p>Phone: ${staffEscape(detail.receiverPhone || '-')} | Address: ${staffEscape(detail.receiverAddress || '-')}</p>
+      <p>Weight: ${staffEscape(detail.weightKg || '-')} kg | Fragile: ${detail.isFragile ? 'Yes' : 'No'}</p>
+    `;
+    row.dataset.loaded = 'true';
+  } catch (err) {
+    row.querySelector('.expanded-details').textContent = err.message || 'Failed to load details';
+  }
+}
+
+async function updateStatus(trackingId, status) {
+  if (!status) return;
+  showSpinner();
+  try {
+    await staffJson('/api/parcels/' + encodeURIComponent(trackingId) + '/status', {
+      method: 'PATCH',
+      body: JSON.stringify({ status, note: 'Updated by staff' }),
+    });
+    showToast('Parcel status updated', 'success');
+    await loadParcels();
+  } catch (err) {
+    showToast(err.message || 'Failed to update status', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function updatePagination() {
+  document.getElementById('pageInfo').textContent = `Page ${state.page} of ${state.totalPages}`;
+  document.getElementById('prevBtn').disabled = state.page <= 1;
+  document.getElementById('nextBtn').disabled = state.page >= state.totalPages;
+}
+
+let searchTimer = null;
+document.getElementById('searchInput').addEventListener('input', (event) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.search = event.target.value.trim();
+    state.page = 1;
+    loadParcels();
+  }, 250);
+});
+
+document.getElementById('statusFilters').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-status]');
+  if (!button) return;
+  document.querySelectorAll('#statusFilters .filter-btn').forEach((btn) => btn.classList.remove('active'));
+  button.classList.add('active');
+  state.status = button.dataset.status;
+  state.page = 1;
+  loadParcels();
+});
+
+document.getElementById('prevBtn').addEventListener('click', () => {
+  if (state.page > 1) {
+    state.page -= 1;
+    loadParcels();
+  }
+});
+document.getElementById('nextBtn').addEventListener('click', () => {
+  if (state.page < state.totalPages) {
+    state.page += 1;
+    loadParcels();
+  }
+});
+
+loadParcels();
+</script>
+</body>
+</html>

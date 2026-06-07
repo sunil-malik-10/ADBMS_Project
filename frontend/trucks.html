@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Trucks - ShipTrack</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/design-system.css">
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/app.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    .form-row { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+    .modal { background:white; border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,0.12); padding:16px; margin-top:12px; }
+    table .action-btn { padding:6px 10px; }
+    .truck-form { margin-bottom:16px; display:flex; gap:8px; }
+    @media(max-width:700px){ .form-row{flex-direction:column;align-items:stretch;} .truck-form{flex-direction:column;} }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="logo">ShipTrack</div>
+    <a href="index.html">📊 Dashboard</a>
+    <a href="add-parcel.html">➕ Add Parcel</a>
+    <a href="tracking.html">🔍 Track Parcel</a>
+    <a href="warehouse.html">🏢 Warehouse</a>
+    <a href="trucks.html" class="active">🚚 Trucks</a>
+  </div>
+
+  <div class="main-content">
+    <h1>Trucks</h1>
+
+    <form id="add-truck" class="truck-form" onsubmit="return false;">
+      <input id="license" placeholder="License Plate" required>
+      <input id="driver" placeholder="Driver Name" required>
+      <button class="primary" id="add-truck-btn">Add Truck</button>
+    </form>
+
+    <div id="feedback"></div>
+
+    <table id="trucks-table">
+      <thead>
+        <tr>
+          <th>License Plate</th>
+          <th>Driver</th>
+          <th>Arrival Time</th>
+          <th>Parcel Count</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div id="modal-container"></div>
+  </div>
+
+    <script src="/js/toast.js"></script>
+    <script>
+    async function loadTrucks() {
+      const tbody = document.querySelector('#trucks-table tbody');
+      const feedback = document.getElementById('feedback');
+      feedback.innerHTML = '';
+      try {
+        const res = await fetch('/api/trucks');
+        if (!res.ok) throw new Error('Failed to load trucks');
+        const trucks = await res.json();
+        tbody.innerHTML = '';
+        trucks.forEach(truck => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${escapeHtml(truck.license_plate)}</td>
+            <td>${escapeHtml(truck.driver_name || truck.driver || '')}</td>
+            <td>${escapeHtml(truck.arrival_time || '-')}</td>
+            <td>${truck.parcel_count ?? 0}</td>
+            <td>
+              <button class="action-btn" data-action="view" data-id="${truck.id}">View Parcels</button>
+              <button class="action-btn primary" data-action="edit" data-id="${truck.id}">Edit</button>
+              <button class="action-btn danger" data-action="delete" data-id="${truck.id}">Delete</button>
+            </td>
+          `;
+
+          tr.querySelector('[data-action="view"]').addEventListener('click', ()=>showParcels(truck.id));
+          tr.querySelector('[data-action="edit"]').addEventListener('click', ()=>openEditTruck(truck));
+          tr.querySelector('[data-action="delete"]').addEventListener('click', ()=>deleteTruck(truck));
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        feedback.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function openEditTruck(truck) {
+      const container = document.getElementById('modal-container');
+      container.innerHTML = '';
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.addEventListener('click', () => (container.innerHTML = ''));
+
+      const modal = document.createElement('div');
+      modal.className = 'modal';
+      modal.addEventListener('click', (e) => e.stopPropagation());
+
+      modal.innerHTML = `
+        <h3>Edit Truck</h3>
+        <div class="form-row">
+          <label style="min-width:120px;">License Plate</label>
+          <input id="edit-license" value="${escapeHtml(truck.license_plate)}">
+        </div>
+        <div class="form-row">
+          <label style="min-width:120px;">Driver Name</label>
+          <input id="edit-driver" value="${escapeHtml(truck.driver_name || '')}">
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+          <button class="danger" id="edit-cancel">Cancel</button>
+          <button class="primary" id="edit-save">Save</button>
+        </div>
+        <div id="edit-msg" style="margin-top:10px;"></div>
+      `;
+
+      modal.querySelector('#edit-cancel').addEventListener('click', () => (container.innerHTML = ''));
+      modal.querySelector('#edit-save').addEventListener('click', async () => {
+        const license = modal.querySelector('#edit-license').value.trim();
+        const driver = modal.querySelector('#edit-driver').value.trim();
+        const msg = modal.querySelector('#edit-msg');
+        msg.innerHTML = '';
+        if (!license || !driver) {
+          msg.innerHTML = '<div class="message error">Please fill both fields.</div>';
+          return;
+        }
+
+        try {
+          const res = await fetch(`/api/trucks/${encodeURIComponent(truck.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ license_plate: license, driver_name: driver })
+          });
+          const body = await res.json().catch(()=>({}));
+          if (!res.ok) throw new Error(body.message || 'Failed to update truck');
+          msg.innerHTML = '<div class="message success">Truck updated.</div>';
+          await loadTrucks();
+          setTimeout(() => (container.innerHTML = ''), 350);
+        } catch (err) {
+          msg.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+        }
+      });
+
+      backdrop.appendChild(modal);
+      container.appendChild(backdrop);
+    }
+
+    async function deleteTruck(truck) {
+      const feedback = document.getElementById('feedback');
+      feedback.innerHTML = '';
+      const container = document.getElementById('modal-container');
+      container.innerHTML = '';
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      const modal = document.createElement('div');
+      modal.className = 'modal';
+      modal.innerHTML = `
+        <h3>Delete Truck?</h3>
+        <p>This will permanently remove ${escapeHtml(truck.license_plate)} if no parcels are assigned.</p>
+        <div class="modal-actions">
+          <button id="cancel-delete" class="btn secondary" type="button">Cancel</button>
+          <button id="confirm-delete" class="btn danger" type="button">Delete</button>
+        </div>`;
+      backdrop.appendChild(modal);
+      container.appendChild(backdrop);
+      modal.querySelector('#cancel-delete').addEventListener('click', () => { container.innerHTML = ''; });
+      modal.querySelector('#confirm-delete').addEventListener('click', async () => {
+        try {
+          const res = await fetch(`/api/trucks/${encodeURIComponent(truck.id)}`, { method: 'DELETE' });
+          const body = await res.json().catch(()=>({}));
+          if (!res.ok) throw new Error(body.message || 'Failed to delete truck');
+          feedback.innerHTML = '<div class="message success">Truck deleted.</div>';
+          container.innerHTML = '';
+          await loadTrucks();
+        } catch (err) {
+          feedback.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+        }
+      });
+    }
+
+    async function showParcels(truckId) {
+      const container = document.getElementById('modal-container');
+      container.innerHTML = '';
+      try {
+        const res = await fetch(`/api/trucks/${encodeURIComponent(truckId)}/parcels`);
+        if (!res.ok) throw new Error('Failed to fetch parcels');
+        const parcels = await res.json();
+        const backdrop = document.createElement('div');
+        backdrop.className = 'modal-backdrop';
+        backdrop.addEventListener('click', () => (container.innerHTML = ''));
+
+        const modal = document.createElement('div');
+        modal.className = 'modal';
+        modal.addEventListener('click', (e) => e.stopPropagation());
+
+        if (parcels.length === 0) {
+          modal.innerHTML = '<div>No parcels for this truck.</div>';
+        } else {
+          modal.innerHTML = `
+            <h3>Parcels on Truck</h3>
+            <table>
+              <thead><tr><th>Tracking ID</th><th>Status</th><th>Room</th><th>Weight</th></tr></thead>
+              <tbody>${parcels.map(p=>`<tr><td>${escapeHtml(p.tracking_id || p.trackingId || p.tracking)}</td><td><span class="badge ${p.status}">${escapeHtml(p.status)}</span></td><td>${escapeHtml(p.room_code || p.room || '-')}</td><td>${escapeHtml(p.weight_kg ?? p.weight ?? '-')}</td></tr>`).join('')}</tbody>
+            </table>
+          `;
+        }
+        const close = document.createElement('div');
+        close.style.marginTop = '8px';
+        close.innerHTML = '<button class="danger">Close</button>';
+        close.querySelector('button').addEventListener('click', ()=> container.innerHTML = '');
+        modal.appendChild(close);
+        backdrop.appendChild(modal);
+        container.appendChild(backdrop);
+      } catch (err) {
+        container.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    document.getElementById('add-truck-btn').addEventListener('click', async (e)=>{
+      e.preventDefault();
+      const license = document.getElementById('license').value.trim();
+      const driver = document.getElementById('driver').value.trim();
+      const feedback = document.getElementById('feedback');
+      feedback.innerHTML = '';
+      if (!license || !driver) { feedback.innerHTML = `<div class="message error">Please fill both fields.</div>`; return; }
+      try {
+        const res = await fetch('/api/trucks', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ license_plate: license, driver_name: driver }) });
+        if (!res.ok) {
+          const body = await res.json().catch(()=>({}));
+          throw new Error(body.message || 'Failed to add truck');
+        }
+        document.getElementById('license').value = '';
+        document.getElementById('driver').value = '';
+        feedback.innerHTML = `<div class="message success">Truck added successfully.</div>`;
+        await loadTrucks();
+      } catch (err) {
+        feedback.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+      }
+    });
+
+    function escapeHtml(str){ if (str==null) return ''; return String(str).replace(/[&<>"']/g, s=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[s])); }
+
+    loadTrucks();
+  </script>
+</body>
+</html>

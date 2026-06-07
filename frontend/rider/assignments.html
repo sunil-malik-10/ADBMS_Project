@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Assignments - ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/rider/rider.css">
+  <script src="/js/app.js"></script>
+  <script src="/rider/rider.js"></script>
+</head>
+<body>
+  <main class="rider-main">
+    <section class="page-header">
+      <div>
+        <h1>My Assignments</h1>
+        <p class="muted">Current and recent pickup work assigned to you.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div class="filter-tabs">
+          <button class="filter-tab active" type="button" data-filter="active">Active</button>
+          <button class="filter-tab" type="button" data-filter="completed">Completed</button>
+          <button class="filter-tab" type="button" data-filter="all">All</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Pickup ID</th>
+              <th>Pickup Address</th>
+              <th>Receiver City</th>
+              <th>Weight</th>
+              <th>Status</th>
+              <th>Assigned At</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="assignments-body">
+            <tr><td colspan="7" class="empty">Loading assignments...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="details-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="toolbar">
+        <h3 id="details-title">Pickup Details</h3>
+        <button class="btn secondary small" type="button" data-close>Close</button>
+      </div>
+      <div id="details-body"></div>
+    </div>
+  </div>
+
+  <script>
+    if (requireRider()) loadRiderSidebar('assignments.html');
+
+    let currentFilter = 'active';
+    let assignments = [];
+
+    function rowActions(item) {
+      const action = riderStatusAction(item.status);
+      const details = `<button class="btn secondary small" type="button" data-detail="${item.id}">View Details</button>`;
+      if (!action) return details;
+      return `
+        <div class="inline-actions">
+          <button class="btn small ${action.cls}" type="button" data-status="${action.next}" data-id="${item.id}">${action.icon} ${action.label}</button>
+          ${details}
+        </div>
+      `;
+    }
+
+    function renderAssignments() {
+      const body = document.getElementById('assignments-body');
+      if (!assignments.length) {
+        body.innerHTML = '<tr><td colspan="7" class="empty">No assignments found.</td></tr>';
+        return;
+      }
+
+      body.innerHTML = assignments.map((item) => `
+        <tr>
+          <td><span class="pickup-id">${riderEscape(item.pickup_tracking_id)}</span></td>
+          <td>${riderEscape(item.pickup_address || '-')}</td>
+          <td>${riderEscape(item.receiver_city || '-')}</td>
+          <td>${riderEscape(item.parcel_weight || 0)} kg</td>
+          <td>${riderBadge(item.status)}</td>
+          <td>${riderFormatDate(item.assigned_at || item.assignment_created_at)}</td>
+          <td>${rowActions(item)}</td>
+        </tr>
+      `).join('');
+
+      body.querySelectorAll('[data-status]').forEach((button) => button.addEventListener('click', updatePickupStatus));
+      body.querySelectorAll('[data-detail]').forEach((button) => button.addEventListener('click', showDetails));
+    }
+
+    function showDetails(event) {
+      const item = assignments.find((entry) => String(entry.id) === String(event.currentTarget.dataset.detail));
+      if (!item) return;
+      document.getElementById('details-title').textContent = item.pickup_tracking_id;
+      document.getElementById('details-body').innerHTML = `
+        ${riderBadge(item.status)}
+        ${renderPickupMeta(item)}
+        <h3 style="margin-top:20px;">Status Timeline</h3>
+        ${renderPickupTimeline(item)}
+      `;
+      document.getElementById('details-modal').classList.remove('hidden');
+    }
+
+    async function updatePickupStatus(event) {
+      const id = event.currentTarget.dataset.id;
+      const status = event.currentTarget.dataset.status;
+      const ok = await riderConfirm('Confirm status update?');
+      if (!ok) return;
+      try {
+        riderShowSpinner();
+        await riderJson(`/api/pickups/${encodeURIComponent(id)}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        riderToast('Pickup status updated');
+        await loadAssignments();
+      } catch (err) {
+        riderToast(err.message, 'error');
+      } finally {
+        riderHideSpinner();
+      }
+    }
+
+    async function loadAssignments() {
+      try {
+        riderShowSpinner();
+        const query = currentFilter === 'active' ? '' : `?filter=${encodeURIComponent(currentFilter)}`;
+        assignments = await riderJson('/api/riders/my-assignments' + query);
+        renderAssignments();
+      } catch (err) {
+        document.getElementById('assignments-body').innerHTML = `<tr><td colspan="7" class="empty">${riderEscape(err.message)}</td></tr>`;
+        riderToast(err.message, 'error');
+      } finally {
+        riderHideSpinner();
+      }
+    }
+
+    document.querySelectorAll('.filter-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.filter-tab').forEach((item) => item.classList.remove('active'));
+        tab.classList.add('active');
+        currentFilter = tab.dataset.filter;
+        loadAssignments();
+      });
+    });
+
+    document.querySelector('#details-modal [data-close]').addEventListener('click', () => {
+      document.getElementById('details-modal').classList.add('hidden');
+    });
+    document.getElementById('details-modal').addEventListener('click', (event) => {
+      if (event.target.id === 'details-modal') event.currentTarget.classList.add('hidden');
+    });
+
+    loadAssignments();
+  </script>
+</body>
+</html>

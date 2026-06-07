@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Pickups | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/customer/customer.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .pickup-card { background:#fff; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,0.08); padding:22px; border:1px solid #e2e8f0; }
+    .pickup-list { display:grid; gap:18px; }
+    .pickup-header, .pickup-footer { display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; align-items:center; }
+    .pickup-id { color:#2563eb; font-weight:800; }
+    .pickup-body { display:grid; gap:10px; margin:16px 0; color:#334155; }
+    .timeline-bar { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:16px 0; }
+    .step { text-align:center; padding:9px 6px; border-radius:10px; background:#f1f5f9; color:#64748b; font-size:.86rem; font-weight:700; }
+    .step.done { background:#dbeafe; color:#1d4ed8; }
+    .step.current { background:#dcfce7; color:#15803d; }
+    .btn.outline-danger { background:#fff; color:#dc2626; border:1px solid #dc2626; }
+    .modal { position:fixed; inset:0 !important; width:100vw; height:100vh; background:rgba(15,23,42,.48); display:grid; place-items:center; z-index:1000; padding:20px; }
+    .modal.hidden { display:none; }
+    .modal-card { background:#fff; width:min(720px,100%); max-height:88vh; overflow:auto; border-radius:14px; padding:24px; box-shadow:0 20px 50px rgba(15,23,42,.24); }
+    .modal-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:20px; }
+  </style>
+</head>
+<body>
+<script src="/customer/customer.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['customer']); ShipTrack.initTopbar(); requireCustomer(); loadCustomerSidebar('my-pickups.html');</script>
+
+<main class="customer-main">
+  <div class="page-header">
+    <div>
+      <h1>&#128336; My Pickup Requests</h1>
+      <p class="muted">Track doorstep pickup requests and rider assignment progress.</p>
+    </div>
+    <button class="btn" type="button" onclick="window.location.href='/customer/request-pickup.html'">&#128757; Request Pickup</button>
+  </div>
+
+  <section id="summary" class="stat-grid"></section>
+  <section id="pickupList" class="pickup-list"></section>
+</main>
+
+<div id="trackModal" class="modal hidden">
+  <div class="modal-card">
+    <h2 id="trackTitle">Pickup Timeline</h2>
+    <div id="trackBody"></div>
+    <div class="modal-actions"><button class="btn secondary" type="button" onclick="closeTrackModal()">Close</button></div>
+  </div>
+</div>
+
+<div id="cancelModal" class="modal hidden">
+  <div class="modal-card">
+    <h2>Cancel Pickup Request</h2>
+    <p id="cancelText" class="muted">Are you sure you want to cancel this pickup?</p>
+    <label for="cancelReason">Reason</label>
+    <textarea id="cancelReason" rows="3" placeholder="I no longer need this pickup"></textarea>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" onclick="closeCancelModal()">Close</button>
+      <button id="confirmCancel" class="btn danger" type="button" onclick="submitCancel()">Cancel Request</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let pickups = [];
+let cancelId = null;
+const order = ['pending', 'assigned', 'rider_on_way', 'picked_up', 'at_warehouse'];
+
+function pickupBadge(status) {
+  const map = {
+    pending: 'gray',
+    assigned: 'in_warehouse',
+    rider_on_way: 'in_transit',
+    picked_up: 'delivered',
+    at_warehouse: 'delivered',
+    cancelled: 'failed',
+  };
+  return `<span class="badge ${map[status] || 'gray'}">${escapeHtml(formatStatus(status))}</span>`;
+}
+
+function roomBadge(type) {
+  return `<span class="badge in_warehouse">${escapeHtml(type || 'normal')}</span>`;
+}
+
+function fragileBadge(value) {
+  return value ? '<span class="badge out_for_delivery">Fragile</span>' : '<span class="badge gray">Standard</span>';
+}
+
+function activeCount() {
+  return pickups.filter((p) => ['pending','assigned','rider_on_way','picked_up'].includes(p.status)).length;
+}
+
+function completedCount() {
+  return pickups.filter((p) => p.status === 'at_warehouse').length;
+}
+
+async function loadPickups() {
+  showSpinner();
+  try {
+    pickups = await fetchCustomer('/api/pickups/my');
+    renderSummary();
+    renderList();
+  } catch (err) {
+    showToast(err.message || 'Failed to load pickup requests', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderSummary() {
+  document.getElementById('summary').innerHTML = `
+    <div class="stat-card"><div class="stat-label">Total Requests</div><div class="stat-value">${pickups.length}</div></div>
+    <div class="stat-card"><div class="stat-label">Active</div><div class="stat-value">${activeCount()}</div></div>
+    <div class="stat-card"><div class="stat-label">Completed</div><div class="stat-value">${completedCount()}</div></div>
+  `;
+}
+
+function renderList() {
+  const target = document.getElementById('pickupList');
+  if (!pickups.length) {
+    target.innerHTML = `
+      <article class="pickup-card" style="text-align:center">
+        <h2>No pickup requests yet</h2>
+        <p class="muted">Request your first pickup and a rider will collect your parcel.</p>
+        <button class="btn" type="button" onclick="window.location.href='/customer/request-pickup.html'">Request your first pickup &#8594;</button>
+      </article>
+    `;
+    return;
+  }
+  target.innerHTML = pickups.map(renderPickupCard).join('');
+}
+
+function renderPickupCard(pickup) {
+  const cancelButton = ['pending', 'assigned'].includes(pickup.status)
+    ? `<button class="btn outline-danger" type="button" onclick="openCancelModal(${pickup.id})">&#10006; Cancel Request</button>`
+    : '';
+  return `
+    <article class="pickup-card">
+      <div class="pickup-header">
+        <div><span class="pickup-id">${escapeHtml(pickup.pickup_tracking_id)}</span> ${pickupBadge(pickup.status)}</div>
+        <span class="muted">${staffTimeAgoCompat(pickup.requested_at)}</span>
+      </div>
+      <div class="pickup-body">
+        <div>&#128205; ${escapeHtml(pickup.pickup_city)} &#8594; &#127968; ${escapeHtml(pickup.receiver_city)}</div>
+        <div>&#128230; ${escapeHtml(pickup.parcel_weight || '-')}kg | ${fragileBadge(pickup.is_fragile)} | ${roomBadge(pickup.room_type_needed)}</div>
+        <div>&#128757; Rider: ${escapeHtml(pickup.rider_name || 'Awaiting assignment')}</div>
+      </div>
+      ${renderTimelineBar(pickup.status)}
+      <div class="pickup-footer">
+        <div></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          ${cancelButton}
+          <button class="btn secondary" type="button" onclick="trackPickup('${escapeHtml(pickup.pickup_tracking_id)}')">&#128205; Track</button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function staffTimeAgoCompat(value) {
+  if (!value) return '-';
+  const diff = Math.floor((Date.now() - new Date(value).getTime()) / 1000);
+  if (diff < 60) return diff + 's ago';
+  if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+  if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+  return new Date(value).toLocaleDateString();
+}
+
+function renderTimelineBar(status) {
+  const currentIndex = order.indexOf(status);
+  return `<div class="timeline-bar">${order.map((step, index) => {
+    const cls = status === 'cancelled' ? '' : index < currentIndex ? 'done' : index === currentIndex ? 'current' : '';
+    const labels = { pending:'⭕ Pending', assigned:'👤 Assigned', rider_on_way:'🛵 On Way', picked_up:'📦 Picked Up', at_warehouse:'🏭 At Warehouse' };
+    return `<div class="step ${cls}">${labels[step]}</div>`;
+  }).join('')}</div>`;
+}
+
+async function trackPickup(id) {
+  showSpinner();
+  try {
+    const data = await fetchCustomer('/api/pickups/track/' + encodeURIComponent(id));
+    document.getElementById('trackTitle').textContent = 'Pickup Timeline — ' + data.trackingId;
+    document.getElementById('trackBody').innerHTML = `
+      <p>${pickupBadge(data.status)} ${escapeHtml(data.pickupCity)} → ${escapeHtml(data.receiverCity)}</p>
+      ${renderTimeline((data.timeline || []).map((item) => ({
+        event: item.label,
+        stop: item.status,
+        type: item.status,
+        timestamp: item.timestamp,
+      })))}
+    `;
+    document.getElementById('trackModal').classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message || 'Failed to track pickup', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function closeTrackModal() {
+  document.getElementById('trackModal').classList.add('hidden');
+}
+
+function openCancelModal(id) {
+  const pickup = pickups.find((item) => Number(item.id) === Number(id));
+  cancelId = id;
+  document.getElementById('cancelReason').value = '';
+  document.getElementById('cancelText').textContent = pickup
+    ? `Cancel ${pickup.pickup_tracking_id}?`
+    : 'Are you sure you want to cancel this pickup?';
+  document.getElementById('cancelModal').classList.remove('hidden');
+}
+
+function closeCancelModal() {
+  document.getElementById('cancelModal').classList.add('hidden');
+  cancelId = null;
+}
+
+async function submitCancel() {
+  if (!cancelId) return;
+  const button = document.getElementById('confirmCancel');
+  button.disabled = true;
+  showSpinner();
+  try {
+    await fetchCustomer('/api/pickups/' + cancelId + '/cancel', {
+      method: 'PATCH',
+      body: JSON.stringify({ reason: document.getElementById('cancelReason').value.trim() || 'Cancelled by customer' }),
+    });
+    showToast('Pickup request cancelled', 'success');
+    closeCancelModal();
+    await loadPickups();
+  } catch (err) {
+    showToast(err.message || 'Failed to cancel pickup', 'error');
+  } finally {
+    button.disabled = false;
+    hideSpinner();
+  }
+}
+
+loadPickups();
+setInterval(loadPickups, 30000);
+</script>
+</body>
+</html>

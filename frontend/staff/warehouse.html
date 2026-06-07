@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff Warehouse | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/staff/staff.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['staff']); ShipTrack.initTopbar(); requireStaff(); loadStaffSidebar('warehouse.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Warehouse</h1>
+      <p style="color:#64748b; margin:8px 0 0">View rooms and toggle maintenance status.</p>
+    </div>
+  </div>
+  <section id="warehouseView"></section>
+</main>
+
+<script>
+let warehouses = [];
+let rooms = [];
+
+async function loadWarehouseData() {
+  showSpinner();
+  try {
+    const data = await staffJson('/api/warehouse');
+    warehouses = data.warehouses || [];
+    rooms = data.rooms || [];
+    renderWarehouse();
+  } catch (err) {
+    showToast(err.message || 'Failed to fetch warehouse data', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderWarehouse() {
+  const target = document.getElementById('warehouseView');
+  if (!warehouses.length) {
+    target.innerHTML = '<div class="card empty">No warehouses found.</div>';
+    return;
+  }
+
+  target.innerHTML = warehouses.map((warehouse) => {
+    const warehouseRooms = rooms.filter((room) => Number(room.warehouse_id) === Number(warehouse.id));
+    return `
+      <div class="card">
+        <h2>${staffEscape(warehouse.name)} <small style="color:#64748b">(${staffEscape(warehouse.city)})</small></h2>
+        <div class="rooms-grid">
+          ${warehouseRooms.map(renderRoomCard).join('') || '<div class="empty">No rooms in this warehouse.</div>'}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderRoomCard(room) {
+  const pct = Math.min(100, Math.round(Number(room.percentage_full || 0)));
+  const color = room.maintenance ? '#d97706' : pct >= 90 ? '#dc2626' : pct >= 70 ? '#d97706' : '#16a34a';
+  return `
+    <article class="room-card ${room.maintenance ? 'maintenance' : ''}" style="border-color:${color}">
+      <div class="toolbar" style="margin:0 0 10px 0">
+        <span class="room-code">${staffEscape(room.room_code)}</span>
+        ${staffBadge(room.room_type, 'blue')}
+      </div>
+      <div class="room-meta">${staffEscape(room.current_count)} / ${staffEscape(room.capacity)} parcels</div>
+      <div class="progress-bar"><div class="progress-bar-inner" style="width:${pct}%; background:${color}"></div></div>
+      <div class="actions">
+        <button class="btn small warning" type="button" onclick="setMaintenance(${room.id}, true)" ${room.maintenance ? 'disabled' : ''}>Mark Maintenance</button>
+        <button class="btn small success" type="button" onclick="setMaintenance(${room.id}, false)" ${room.maintenance ? '' : 'disabled'}>Unmark Maintenance</button>
+      </div>
+    </article>`;
+}
+
+async function setMaintenance(roomId, maintenance) {
+  showSpinner();
+  try {
+    await staffJson('/api/warehouse/rooms/' + roomId, {
+      method: 'PATCH',
+      body: JSON.stringify({ maintenance }),
+    });
+    showToast(maintenance ? 'Room marked for maintenance' : 'Room removed from maintenance', 'success');
+    await loadWarehouseData();
+  } catch (err) {
+    showToast(err.message || 'Failed to update room', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+loadWarehouseData();
+</script>
+</body>
+</html>

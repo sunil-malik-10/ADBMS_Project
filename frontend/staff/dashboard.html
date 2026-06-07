@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Staff Dashboard | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/staff/staff.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['staff']); ShipTrack.initTopbar(); requireStaff(); loadStaffSidebar('dashboard.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1 id="welcome">Staff Panel</h1>
+      <p style="color:#64748b; margin:8px 0 0">Add parcels, manage trucks, update parcel status, and monitor warehouse rooms.</p>
+    </div>
+  </div>
+
+  <section id="stats" class="stat-grid"></section>
+
+  <section class="card">
+    <h2>Quick Actions</h2>
+    <div class="toolbar" style="justify-content:flex-start">
+      <button class="btn" type="button" onclick="window.location.href='/add-parcel.html'">&#10133; Add New Parcel</button>
+      <button class="btn secondary" type="button" onclick="window.location.href='/tracking.html'">&#128269; Track Parcel</button>
+      <button class="btn secondary" type="button" onclick="window.location.href='/staff/trucks.html'">&#128666; Manage Trucks</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Recent Parcels</h2>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>Tracking ID</th><th>Status</th><th>Room</th><th>Truck</th><th>Time</th></tr>
+        </thead>
+        <tbody id="recentRows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+async function initStaffDashboard() {
+  document.getElementById('welcome').innerHTML = `Hello, ${staffEscape(localStorage.getItem('shiptrack_full_name') || 'Staff')}! &#128075; Staff Panel`;
+  showSpinner();
+  try {
+    const [stats, parcels] = await Promise.all([
+      staffJson('/api/warehouse/dashboard'),
+      staffJson('/api/parcels/recent'),
+    ]);
+    const totalParcelsToday = stats.totalParcelsToday || 0;
+    const activeTrucks = stats.trucksToday || 0;
+    const availableRooms = stats.availableRooms || 0;
+    const pendingPickups = stats.pendingPickups || 0;
+    const myProcessedToday = stats.myProcessedParcels || 0;
+    document.getElementById('stats').innerHTML = `
+      <div class="stat-card"><span class="stat-icon blue">&#128230;</span><div><div class="stat-label">Today's Parcels</div><div class="stat-value">${totalParcelsToday}</div></div></div>
+      <div class="stat-card"><span class="stat-icon orange">&#128666;</span><div><div class="stat-label">Active Trucks</div><div class="stat-value">${activeTrucks}</div></div></div>
+      <div class="stat-card"><span class="stat-icon green">&#127981;</span><div><div class="stat-label">Available Rooms</div><div class="stat-value">${availableRooms}</div></div></div>
+      <div class="stat-card"><span class="stat-icon blue">&#128203;</span><div><div class="stat-label">Pending Pickups</div><div class="stat-value">${pendingPickups}</div></div></div>
+      <div class="stat-card"><span class="stat-icon green">&#9989;</span><div><div class="stat-label">Processed Today</div><div class="stat-value">${myProcessedToday}</div></div></div>
+    `;
+    renderRecent(parcels || []);
+  } catch (err) {
+    showToast(err.message || 'Failed to load staff dashboard', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderRecent(rows) {
+  document.getElementById('recentRows').innerHTML = rows.slice(0, 10).map((row) => `
+    <tr>
+      <td>${staffEscape(row.tracking_id || row.trackingId)}</td>
+      <td>${staffBadge(row.status)}</td>
+      <td>${staffEscape(row.room_code || row.room || '-')}</td>
+      <td>${staffEscape(row.truck_id || row.truck || '-')}</td>
+      <td>${staffTimeAgo(row.at || row.time || row.created_at)}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" class="empty">No recent parcels found.</td></tr>';
+}
+
+initStaffDashboard();
+</script>
+</body>
+</html>

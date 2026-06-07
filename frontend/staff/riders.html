@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Riders | ShipTrack Staff</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .stat-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:16px; margin-bottom:24px; }
+    .name-cell strong { display:block; }
+    .name-cell span, .muted { color:#64748b; }
+    .modal-content.wide { width:min(720px,100%); max-height:88vh; overflow:auto; }
+    .assignment-list { display:grid; gap:10px; }
+    .assignment-item { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; }
+  </style>
+</head>
+<body>
+<script src="/staff/staff.js"></script>
+<script src="/js/toast.js"></script>
+<script>
+function requireStaffOrAdmin() {
+  const token = staffToken();
+  const payload = parseStaffJwt(token);
+  const role = payload.role || staffRole();
+  if (!token || (payload.exp && payload.exp * 1000 < Date.now()) || !['staff', 'admin'].includes(role)) {
+    window.location.replace('/login.html');
+    return false;
+  }
+  if (payload.full_name) localStorage.setItem('shiptrack_full_name', payload.full_name);
+  return true;
+}
+ShipTrack.requireAuth(['staff', 'admin']);
+ShipTrack.initTopbar();
+if (requireStaffOrAdmin()) loadStaffSidebar('riders.html');
+</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Riders</h1>
+      <p style="color:#64748b; margin:8px 0 0">Monitor rider availability and assignment history.</p>
+    </div>
+  </div>
+
+  <section id="statsRow" class="stat-row"></section>
+
+  <section class="card">
+    <div class="toolbar"><h2 style="margin:0">All Riders</h2><button id="refreshBtn" class="btn secondary small" type="button">Refresh</button></div>
+    <div id="ridersTable"></div>
+  </section>
+</main>
+
+<script>
+let riders = [];
+let assignmentsByRider = new Map();
+let expandedRiderId = null;
+
+const statusClass = {
+  available: 'success',
+  on_pickup: 'blue',
+  off_duty: 'gray',
+};
+const vehicleIcon = {
+  bike: '&#128690;',
+  car: '&#128663;',
+  van: '&#128656;',
+};
+
+function statusBadge(status) {
+  return staffBadge(status, statusClass[status] || 'gray');
+}
+
+function vehicleBadge(type) {
+  return `<span class="badge blue">${vehicleIcon[type] || ''} ${staffEscape(type || '-')}</span>`;
+}
+
+async function loadRiders() {
+  showSpinner();
+  try {
+    riders = await staffJson('/api/riders');
+    await loadAssignmentCounts();
+    renderStats();
+    renderRiders();
+  } catch (err) {
+    showToast(err.message || 'Failed to load riders', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+async function loadAssignmentCounts() {
+  assignmentsByRider = new Map();
+  await Promise.all(riders.map(async (rider) => {
+    try {
+      const assignments = await staffJson('/api/riders/' + rider.id + '/assignments');
+      assignmentsByRider.set(Number(rider.id), assignments);
+    } catch (err) {
+      assignmentsByRider.set(Number(rider.id), []);
+    }
+  }));
+}
+
+function activeAssignmentCount(riderId) {
+  return (assignmentsByRider.get(Number(riderId)) || []).filter((item) => ['assigned', 'rider_on_way', 'picked_up'].includes(item.status)).length;
+}
+
+function renderStats() {
+  const count = (status) => riders.filter((rider) => rider.current_status === status).length;
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card"><span class="stat-icon green">&#10003;</span><div><div class="stat-label">Available</div><div class="stat-value">${count('available')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon blue">&#128757;</span><div><div class="stat-label">On Pickup</div><div class="stat-value">${count('on_pickup')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon gray">&#9208;</span><div><div class="stat-label">Off Duty</div><div class="stat-value">${count('off_duty')}</div></div></div>
+  `;
+}
+
+function renderRiders() {
+  const target = document.getElementById('ridersTable');
+  if (!riders.length) {
+    target.innerHTML = '<div class="empty">No riders found.</div>';
+    return;
+  }
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead>
+        <tr><th>Name</th><th>Vehicle</th><th>Area</th><th>Status</th><th>Rating</th><th>Total Pickups</th><th>Active Assignments</th><th>Actions</th></tr>
+      </thead>
+      <tbody>${riders.map(renderRiderRow).join('')}</tbody>
+    </table></div>
+  `;
+}
+
+function renderRiderRow(rider) {
+  const assignments = assignmentsByRider.get(Number(rider.id)) || [];
+  const isExpanded = Number(expandedRiderId) === Number(rider.id);
+  return `
+    <tr>
+      <td class="name-cell"><strong>${staffEscape(rider.full_name)}</strong><span>${staffEscape(rider.email)}</span></td>
+      <td>${vehicleBadge(rider.vehicle_type)}</td>
+      <td>${staffEscape(rider.area_covered || '-')}</td>
+      <td>${statusBadge(rider.current_status)}</td>
+      <td>&#11088; ${staffEscape(rider.rating || '5.00')}</td>
+      <td>${staffEscape(rider.total_pickups || rider.completed_pickups || 0)}</td>
+      <td>${activeAssignmentCount(rider.id)}</td>
+      <td>
+        <div class="actions">
+          <select onchange="changeRiderStatus(${rider.id}, this.value)" aria-label="Change rider status">
+            <option value="">Change status</option>
+            <option value="available">available</option>
+            <option value="off_duty">off duty</option>
+          </select>
+          <button class="btn small secondary" type="button" onclick="toggleAssignments(${rider.id})">&#128203; View Assignments</button>
+        </div>
+      </td>
+    </tr>
+    <tr class="${isExpanded ? '' : 'hidden'}" id="assignments-${rider.id}">
+      <td colspan="8">${renderAssignments(assignments)}</td>
+    </tr>
+  `;
+}
+
+function renderAssignments(assignments) {
+  if (!assignments.length) return '<div class="empty">No assignments found for this rider.</div>';
+  return `<div class="assignment-list">${assignments.map((item) => `
+    <div class="assignment-item">
+      <strong>${staffEscape(item.pickup_tracking_id)}</strong>
+      ${statusBadge(item.status)}
+      <p>${staffEscape(item.pickup_address)}, ${staffEscape(item.pickup_city)} → ${staffEscape(item.receiver_city)}</p>
+      <p class="muted">Requested ${staffTimeAgo(item.requested_at)} • ${staffEscape(item.assignment_status || 'assignment')}</p>
+    </div>
+  `).join('')}</div>`;
+}
+
+async function changeRiderStatus(riderId, status) {
+  if (!status) return;
+  showSpinner();
+  try {
+    await staffJson('/api/riders/' + riderId + '/status', {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    showToast('Rider status updated', 'success');
+    await loadRiders();
+  } catch (err) {
+    showToast(err.message || 'Failed to update rider status', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function toggleAssignments(riderId) {
+  expandedRiderId = Number(expandedRiderId) === Number(riderId) ? null : riderId;
+  renderRiders();
+}
+
+document.getElementById('refreshBtn').addEventListener('click', loadRiders);
+loadRiders();
+</script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <script src="/js/app.js"></script>
+  <style>
+    body { min-height: 100vh; background: #fff; }
+    .auth-shell { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
+    .auth-brand {
+      background: linear-gradient(145deg, #0f172a, #1e3a5f);
+      color: #fff;
+      padding: 56px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .brand-logo { font-size: 30px; font-weight: 700; margin-bottom: 18px; }
+    .brand-logo span { color: #60a5fa; }
+    .auth-brand h1 { font-size: 42px; line-height: 1.1; max-width: 520px; margin-bottom: 16px; }
+    .auth-brand p { color: #cbd5e1; font-size: 16px; max-width: 480px; margin-bottom: 28px; }
+    .feature-list { display: grid; gap: 14px; color: #e2e8f0; }
+    .feature-list div { display: flex; align-items: center; gap: 10px; }
+    .auth-panel { display: grid; place-items: center; padding: 32px; background: #fff; }
+    .auth-card { width: min(420px, 100%); }
+    .auth-card .logo { font-size: 26px; font-weight: 700; margin-bottom: 24px; text-align: center; }
+    .auth-card h2 { font-size: 26px; margin-bottom: 4px; text-align: center; }
+    .auth-card .subtitle { color: var(--text-secondary); text-align: center; margin-bottom: 28px; }
+    .auth-links { display: grid; gap: 10px; text-align: center; margin-top: 18px; }
+    .auth-links a { color: var(--primary); text-decoration: none; font-weight: 500; }
+    @media (max-width: 860px) {
+      .auth-shell { grid-template-columns: 1fr; }
+      .auth-brand { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="auth-brand">
+      <div class="brand-logo">Ship<span>Track</span></div>
+      <h1>Warehouse intelligence for every shipment.</h1>
+      <p>Manage parcels, trucks, rooms, tracking, reports, and AI insights from one secure dashboard.</p>
+      <div class="feature-list">
+        <div>✓ Real-time parcel tracking</div>
+        <div>✓ Warehouse room and truck operations</div>
+        <div>✓ AI-powered logistics insights</div>
+      </div>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="logo">📦 ShipTrack</div>
+        <h2>Welcome back</h2>
+        <p class="subtitle">Sign in to continue to your dashboard</p>
+
+        <form id="login-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="email">Email <span class="required">*</span></label>
+            <input class="form-input" id="email" name="email" type="email" autocomplete="username">
+            <span class="form-error" data-error="email"></span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="password">Password <span class="required">*</span></label>
+            <input class="form-input" id="password" name="password" type="password" autocomplete="current-password">
+            <span class="form-error" data-error="password"></span>
+          </div>
+          <button id="login-btn" class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
+        </form>
+
+        <div class="auth-links">
+          <a href="/register.html">Don't have an account? Register</a>
+          <a href="/tracking.html">Track a parcel without signing in →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('registered') === '1') ShipTrack.toast('Account created! Please sign in.', 'success');
+    if (params.get('email')) document.getElementById('email').value = params.get('email');
+
+    ShipTrack.Validator.init('login-form', {
+      email: { required: 'Email is required', email: true },
+      password: { required: 'Password is required', minLength: 6 },
+    });
+
+    document.getElementById('login-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!ShipTrack.Validator.validateAll('login-form')) return;
+
+      const button = document.getElementById('login-btn');
+      button.classList.add('btn-loading');
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: document.getElementById('email').value.trim(),
+            password: document.getElementById('password').value,
+          }),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.message || 'Login failed');
+
+        localStorage.setItem('shiptrack_token', data.token);
+        localStorage.setItem('shiptrack_role', data.user?.role || '');
+        localStorage.setItem('shiptrack_full_name', data.user?.full_name || '');
+        localStorage.setItem('shiptrack_user', JSON.stringify(data.user || {}));
+        ShipTrack.toast('Login successful', 'success');
+
+        if (data.user?.role === 'admin') window.location.href = '/admin/dashboard.html';
+        else if (data.user?.role === 'staff') window.location.href = '/staff/dashboard.html';
+        else if (data.user?.role === 'customer') window.location.href = '/customer/dashboard.html';
+        else if (data.user?.role === 'rider') window.location.href = '/rider/dashboard.html';
+        else window.location.href = '/';
+      } catch (err) {
+        ShipTrack.toast(err.message || 'Login failed', 'error');
+      } finally {
+        button.classList.remove('btn-loading');
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

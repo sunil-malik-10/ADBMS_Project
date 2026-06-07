@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rider Dashboard - ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/rider/rider.css">
+  <script src="/js/app.js"></script>
+  <script src="/rider/rider.js"></script>
+</head>
+<body>
+  <main class="rider-main">
+    <section class="page-header">
+      <div>
+        <h1 id="welcome-title">Welcome, Rider! &#128757;</h1>
+        <p class="muted">Manage your assigned pickups and update progress in real time.</p>
+      </div>
+      <div class="status-strip">
+        <span id="current-status" class="badge gray">Loading</span>
+        <button id="status-toggle" class="btn secondary" type="button">Go Off Duty</button>
+      </div>
+    </section>
+
+    <section class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-icon blue">&#128203;</div>
+        <div>
+          <div class="stat-label">Active Assignments</div>
+          <div class="stat-value" id="active-count">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green">&#9989;</div>
+        <div>
+          <div class="stat-label">Completed Today</div>
+          <div class="stat-value" id="today-count">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon">&#11088;</div>
+        <div>
+          <div class="stat-label">Total All Time</div>
+          <div class="stat-value" id="total-count">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="active-panel"></section>
+
+    <section class="card">
+      <div class="toolbar">
+        <div>
+          <h2>Recent Completed</h2>
+          <p class="muted">Your latest completed pickups.</p>
+        </div>
+        <a class="btn secondary" href="/rider/history.html">View History</a>
+      </div>
+      <div id="recent-completed"></div>
+    </section>
+  </main>
+
+  <script>
+    if (requireRider()) loadRiderSidebar('dashboard.html');
+
+    let riderProfile = null;
+    let activeAssignments = [];
+    let completedAssignments = [];
+
+    function completedToday(items) {
+      const today = new Date().toDateString();
+      return items.filter((item) => new Date(item.arrived_warehouse_at || item.completed_at || item.requested_at).toDateString() === today).length;
+    }
+
+    function updateStatusUI() {
+      const status = riderProfile?.current_status || 'available';
+      document.getElementById('current-status').outerHTML = riderBadge(status);
+      document.querySelector('.status-strip .badge').id = 'current-status';
+      const toggle = document.getElementById('status-toggle');
+      if (status === 'off_duty') {
+        toggle.textContent = 'Go Available';
+        toggle.dataset.nextStatus = 'available';
+      } else {
+        toggle.textContent = 'Go Off Duty';
+        toggle.dataset.nextStatus = 'off_duty';
+      }
+    }
+
+    function renderActiveAssignment() {
+      const panel = document.getElementById('active-panel');
+      const item = activeAssignments[0];
+      if (!item) {
+        panel.innerHTML = `
+          <div class="assignment-card" style="border-left:6px solid #16a34a;">
+            <h2>&#9989; No active assignments</h2>
+            <p class="muted">You are available for new pickups.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const action = riderStatusAction(item.status);
+      panel.innerHTML = `
+        <div class="assignment-card active">
+          <div class="toolbar">
+            <div>
+              <h2>&#128680; Active Pickup</h2>
+              <p class="pickup-id">${riderEscape(item.pickup_tracking_id)}</p>
+            </div>
+            ${riderBadge(item.status)}
+          </div>
+          <h3>${riderEscape(item.pickup_address)}</h3>
+          <p class="route">${riderEscape(item.pickup_city)} &rarr; ${riderEscape(item.receiver_city)}</p>
+          <p>
+            <strong>${riderEscape(item.parcel_weight || 0)} kg</strong>
+            ${item.is_fragile ? riderBadge('fragile', 'pending') : riderBadge('normal', 'gray')}
+          </p>
+          ${item.special_notes ? `<p class="muted">${riderEscape(item.special_notes)}</p>` : ''}
+          ${renderPickupMeta(item)}
+          ${action ? `
+            <button class="btn large ${action.cls}" type="button" data-status="${action.next}" data-id="${item.id}">
+              ${action.icon} ${action.label}
+            </button>
+          ` : '<p class="muted">No status action available for this pickup.</p>'}
+        </div>
+      `;
+      panel.querySelector('[data-status]')?.addEventListener('click', updatePickupStatus);
+    }
+
+    function renderRecentCompleted() {
+      const target = document.getElementById('recent-completed');
+      const recent = completedAssignments.slice(0, 3);
+      if (!recent.length) {
+        target.innerHTML = '<div class="empty">No completed pickups yet.</div>';
+        return;
+      }
+      target.innerHTML = recent.map((item) => `
+        <div class="assignment-card">
+          <div class="toolbar">
+            <div>
+              <div class="pickup-id">${riderEscape(item.pickup_tracking_id)}</div>
+              <p class="muted">${riderEscape(item.pickup_city)} &rarr; ${riderEscape(item.receiver_city)}</p>
+            </div>
+            ${riderBadge(item.status)}
+          </div>
+          <p class="muted">Completed ${riderTimeAgo(item.arrived_warehouse_at || item.completed_at)}</p>
+        </div>
+      `).join('');
+    }
+
+    async function updatePickupStatus(event) {
+      const button = event.currentTarget;
+      const id = button.dataset.id;
+      const status = button.dataset.status;
+      const ok = await riderConfirm('Confirm status update?');
+      if (!ok) return;
+      try {
+        riderShowSpinner();
+        await riderJson(`/api/pickups/${encodeURIComponent(id)}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status }),
+        });
+        riderToast('Pickup status updated');
+        await loadDashboard();
+      } catch (err) {
+        riderToast(err.message, 'error');
+      } finally {
+        riderHideSpinner();
+      }
+    }
+
+    async function toggleStatus() {
+      const nextStatus = document.getElementById('status-toggle').dataset.nextStatus || 'off_duty';
+      const ok = await riderConfirm(`Set your status to ${riderLabel(nextStatus)}?`);
+      if (!ok) return;
+      try {
+        riderShowSpinner();
+        riderProfile = await riderJson('/api/riders/my-status', {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        riderToast('Status updated');
+        await loadDashboard();
+      } catch (err) {
+        riderToast(err.message, 'error');
+      } finally {
+        riderHideSpinner();
+      }
+    }
+
+    async function loadDashboard() {
+      try {
+        riderShowSpinner();
+        const [profile, me, active, completed] = await Promise.all([
+          riderJson('/api/riders/my-profile'),
+          riderJson('/api/auth/me'),
+          riderJson('/api/riders/my-assignments'),
+          riderJson('/api/riders/my-assignments?filter=completed'),
+        ]);
+        riderProfile = profile;
+        activeAssignments = Array.isArray(active) ? active : [];
+        completedAssignments = Array.isArray(completed) ? completed : [];
+        document.getElementById('welcome-title').textContent = `Welcome, ${me.full_name || profile.full_name || 'Rider'}! 🛵`;
+        document.getElementById('active-count').textContent = activeAssignments.length;
+        document.getElementById('today-count').textContent = completedToday(completedAssignments);
+        document.getElementById('total-count').textContent = profile.total_pickups || profile.completed_pickups || completedAssignments.length;
+        updateStatusUI();
+        renderActiveAssignment();
+        renderRecentCompleted();
+      } catch (err) {
+        riderToast(err.message, 'error');
+      } finally {
+        riderHideSpinner();
+      }
+    }
+
+    document.getElementById('status-toggle').addEventListener('click', toggleStatus);
+    loadDashboard();
+  </script>
+</body>
+</html>

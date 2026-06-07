@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Parcels | ShipTrack Admin</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('parcels.html');</script>
+<main class="admin-main">
+  <div class="page-header">
+    <h1>Parcels</h1>
+    <a class="btn" href="/add-parcel.html">+ Add Parcel</a>
+  </div>
+  <section class="card">
+    <div class="toolbar">
+      <input id="searchInput" class="search-input" type="search" placeholder="Search tracking ID, sender, receiver">
+      <div class="filter-group" id="statusFilters">
+        <button class="filter-btn active" data-status="" type="button">All</button>
+        <button class="filter-btn" data-status="in_warehouse" type="button">In Warehouse</button>
+        <button class="filter-btn" data-status="in_transit" type="button">In Transit</button>
+        <button class="filter-btn" data-status="out_for_delivery" type="button">Out for Delivery</button>
+        <button class="filter-btn" data-status="delivered" type="button">Delivered</button>
+        <button class="filter-btn" data-status="failed" type="button">Failed</button>
+      </div>
+    </div>
+    <div id="parcelsTable"></div>
+    <div class="pagination">
+      <button id="prevPage" class="btn secondary" type="button">Prev</button>
+      <span id="pageInfo">Page 1 of 1</span>
+      <button id="nextPage" class="btn secondary" type="button">Next</button>
+    </div>
+  </section>
+</main>
+<div id="confirmModal" class="modal hidden"></div>
+<script>
+const state = { page: 1, totalPages: 1, search: '', status: '', limit: 10 };
+let searchTimer = null;
+const statusOptions = ['in_warehouse', 'in_transit', 'out_for_delivery', 'delivered', 'failed'];
+
+async function loadParcels() {
+  showSpinner();
+  try {
+    const params = new URLSearchParams({ ...state, _: Date.now() });
+    const data = await fetchJson('/api/parcels?' + params.toString(), {
+      cache: 'no-store',
+    });
+    state.totalPages = data.totalPages || 1;
+    renderParcels(data.parcels || []);
+    updatePagination(data.page || state.page, state.totalPages);
+  } catch (err) {
+    showToast(err.message || 'Failed to fetch parcels', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderParcels(parcels) {
+  const target = document.getElementById('parcelsTable');
+  if (!parcels.length) {
+    target.innerHTML = '<div class="empty">No parcels found.</div>';
+    return;
+  }
+  target.innerHTML = `<div class="table-wrap"><table class="table">
+    <thead><tr><th>Tracking ID</th><th>Sender</th><th>Receiver</th><th>Status</th><th>Room</th><th>Truck</th><th>Actions</th></tr></thead>
+    <tbody>${parcels.map(renderParcelRow).join('')}</tbody>
+  </table></div>`;
+  syncStatusSelects();
+}
+
+function renderParcelRow(parcel) {
+  const id = parcel.tracking_id;
+  return `
+    <tr id="parcel-row-${escapeHtml(id)}" data-tracking-id="${escapeHtml(id)}">
+      <td><strong>${escapeHtml(id)}</strong></td>
+      <td>${escapeHtml(parcel.sender?.name || '-')}</td>
+      <td>${escapeHtml(parcel.receiver?.name || '-')}</td>
+      <td class="parcel-status-cell">${badge(parcel.status)}</td>
+      <td>${escapeHtml(parcel.room?.code || '-')}</td>
+      <td>${escapeHtml(parcel.truck?.license_plate || '-')}</td>
+      <td><div class="actions">
+        <button class="btn icon secondary" type="button" title="View details" data-view-details="true" data-tracking-id="${escapeHtml(id)}">&#128065;</button>
+        <select autocomplete="off" aria-label="Update status" data-status-select="true" data-current-status="${escapeHtml(parcel.status)}">
+          ${statusOptions.map((status) => `<option value="${status}" ${parcel.status === status ? 'selected' : ''}>${formatStatus(status)}</option>`).join('')}
+        </select>
+        <button class="btn success small" type="button" data-save-status="true" data-tracking-id="${escapeHtml(id)}" title="Save status">Save</button>
+        <button class="btn icon danger" type="button" title="Delete parcel" onclick="confirmDelete('${escapeHtml(id)}')">&#128465;</button>
+      </div></td>
+    </tr>
+    <tr id="details-${escapeHtml(id)}" class="hidden"><td colspan="7"><div class="detail-panel">Loading...</div></td></tr>`;
+}
+
+function syncStatusSelects() {
+  document.querySelectorAll('[data-status-select="true"]').forEach((select) => {
+    select.value = select.dataset.currentStatus || '';
+    markStatusDirty(select);
+  });
+}
+
+function markStatusDirty(selectEl) {
+  const row = selectEl.closest('tr');
+  const saveButton = row?.querySelector('[data-save-status="true"]');
+  const hasChanged = selectEl.value !== (selectEl.dataset.currentStatus || '');
+  if (saveButton) saveButton.dataset.changed = hasChanged ? 'true' : 'false';
+}
+
+async function toggleDetails(trackingId) {
+  const row = document.getElementById('details-' + trackingId);
+  if (!row) return;
+  if (!row.classList.contains('hidden')) {
+    row.classList.add('hidden');
+    return;
+  }
+  row.classList.remove('hidden');
+  const panel = row.querySelector('.detail-panel');
+  if (panel.dataset.loaded === 'true') return;
+  try {
+    const data = await fetchJson('/api/parcels/' + encodeURIComponent(trackingId));
+    const pg = data.postgresData || {};
+    const mongo = data.mongoData || {};
+    panel.dataset.loaded = 'true';
+    panel.innerHTML = `
+      <div><strong>Sender</strong>${escapeHtml(mongo.senderName || '-')} (${escapeHtml(mongo.senderCity || '-')})</div>
+      <div><strong>Receiver</strong>${escapeHtml(mongo.receiverName || '-')} (${escapeHtml(mongo.receiverCity || '-')})</div>
+      <div><strong>Phone</strong>${escapeHtml(mongo.receiverPhone || '-')}</div>
+      <div><strong>Address</strong>${escapeHtml(mongo.receiverAddress || '-')}</div>
+      <div><strong>Weight</strong>${escapeHtml(mongo.weightKg || '-')} kg</div>
+      <div><strong>Warehouse</strong>${escapeHtml(pg.warehouse_name || '-')}</div>
+      <div><strong>Room</strong>${escapeHtml(pg.room_code || '-')}</div>
+      <div><strong>Truck</strong>${escapeHtml(pg.license_plate || '-')}</div>`;
+  } catch (err) {
+    panel.innerHTML = escapeHtml(err.message || 'Failed to load details');
+  }
+}
+
+function setActiveStatusFilter(status) {
+  state.status = status;
+  state.page = 1;
+  document.querySelectorAll('#statusFilters .filter-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.status === status);
+  });
+}
+
+async function saveStatus(buttonEl) {
+  const row = buttonEl?.closest('tr');
+  const trackingId = row?.dataset.trackingId || buttonEl?.dataset.trackingId;
+  const selectEl = row?.querySelector('[data-status-select="true"]');
+  if (!trackingId || !selectEl) {
+    showToast('Could not find parcel row to save', 'error');
+    return;
+  }
+
+  const status = selectEl.value;
+  const previousStatus = selectEl.dataset.currentStatus || '';
+  if (status === previousStatus) {
+    markStatusDirty(selectEl);
+    showToast('Select a new status, then click Save', 'info');
+    return;
+  }
+
+  selectEl.disabled = true;
+  if (buttonEl) buttonEl.disabled = true;
+  if (buttonEl) buttonEl.textContent = 'Saving...';
+  const statusCell = row?.querySelector('.parcel-status-cell');
+  if (statusCell) statusCell.innerHTML = badge(status);
+  showSpinner();
+  try {
+    const data = await fetchJson('/api/parcels/' + encodeURIComponent(trackingId) + '/status', {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+      cache: 'no-store',
+    });
+    const savedStatus = data.parcel?.status || status;
+    selectEl.value = savedStatus;
+    selectEl.dataset.currentStatus = savedStatus;
+    if (statusCell) statusCell.innerHTML = badge(savedStatus);
+    markStatusDirty(selectEl);
+    showToast('Parcel status updated', 'success');
+    setActiveStatusFilter(savedStatus);
+    await loadParcels();
+  } catch (err) {
+    selectEl.value = previousStatus;
+    if (statusCell) statusCell.innerHTML = badge(previousStatus);
+    markStatusDirty(selectEl);
+    showToast(err.message || 'Failed to update status', 'error');
+    await loadParcels();
+  } finally {
+    selectEl.disabled = false;
+    if (buttonEl) buttonEl.textContent = 'Save';
+    markStatusDirty(selectEl);
+    hideSpinner();
+  }
+}
+
+function confirmDelete(trackingId) {
+  const modal = document.getElementById('confirmModal');
+  modal.innerHTML = `<div class="modal-content">
+    <h2>Delete Parcel</h2>
+    <p>Delete parcel <strong>${escapeHtml(trackingId)}</strong>?</p>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" onclick="closeModal()">Cancel</button>
+      <button class="btn danger" type="button" onclick="deleteParcel('${escapeHtml(trackingId)}')">Delete</button>
+    </div>
+  </div>`;
+  modal.classList.remove('hidden');
+}
+
+function closeModal() {
+  document.getElementById('confirmModal').classList.add('hidden');
+}
+
+async function deleteParcel(trackingId) {
+  closeModal();
+  showSpinner();
+  try {
+    await fetchJson('/api/parcels/' + encodeURIComponent(trackingId), { method: 'DELETE' });
+    showToast('Parcel deleted', 'success');
+    loadParcels();
+  } catch (err) {
+    showToast(err.message || 'Failed to delete parcel', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function updatePagination(page, totalPages) {
+  state.page = page;
+  document.getElementById('pageInfo').textContent = `Page ${page} of ${totalPages}`;
+  document.getElementById('prevPage').disabled = page <= 1;
+  document.getElementById('nextPage').disabled = page >= totalPages;
+}
+
+document.getElementById('searchInput').addEventListener('input', (event) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.search = event.target.value.trim();
+    state.page = 1;
+    loadParcels();
+  }, 250);
+});
+
+document.getElementById('statusFilters').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-status]');
+  if (!button) return;
+  document.querySelectorAll('#statusFilters .filter-btn').forEach((btn) => btn.classList.remove('active'));
+  button.classList.add('active');
+  state.status = button.dataset.status;
+  state.page = 1;
+  loadParcels();
+});
+
+document.getElementById('parcelsTable').addEventListener('change', (event) => {
+  const select = event.target.closest('[data-status-select="true"]');
+  if (select) markStatusDirty(select);
+});
+
+document.getElementById('parcelsTable').addEventListener('click', (event) => {
+  const saveButton = event.target.closest('[data-save-status="true"]');
+  if (saveButton) {
+    saveStatus(saveButton);
+    return;
+  }
+
+  const detailsButton = event.target.closest('[data-view-details="true"]');
+  if (detailsButton) {
+    toggleDetails(detailsButton.dataset.trackingId);
+  }
+});
+
+document.getElementById('prevPage').onclick = () => {
+  if (state.page > 1) {
+    state.page -= 1;
+    loadParcels();
+  }
+};
+document.getElementById('nextPage').onclick = () => {
+  if (state.page < state.totalPages) {
+    state.page += 1;
+    loadParcels();
+  }
+};
+
+loadParcels();
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Warehouse Rooms - ShipTrack</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/design-system.css">
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/js/app.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    .rooms-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .room-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; }
+    .room-meta { font-size:14px; color:rgba(0,0,0,0.7); }
+    .progress-bar { background:#eee; border-radius:8px; height:10px; overflow:hidden; margin-top:8px; }
+    .progress-fill { height:100%; background:#4a90d9; width:0%; transition:width .4s ease; }
+    .room-actions { margin-top:12px; }
+    .message { padding:12px; border-radius:8px; margin-bottom:12px; }
+    .message.success { background:#e6f7ea; color:#1b6d2f; }
+    .message.error { background:#fdecea; color:#8a1f11; }
+    @media (max-width: 900px) { .rooms-grid { grid-template-columns: repeat(2,1fr); } }
+    @media (max-width: 600px) { .rooms-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="logo">ShipTrack</div>
+    <a href="index.html">📊 Dashboard</a>
+    <a href="add-parcel.html">➕ Add Parcel</a>
+    <a href="tracking.html">🔍 Track Parcel</a>
+    <a href="warehouse.html" class="active">🏢 Warehouse</a>
+    <a href="trucks.html">🚚 Trucks</a>
+  </div>
+
+  <div class="main-content">
+    <div class="room-header">
+      <h1>Warehouse Rooms</h1>
+      <div id="status-message" aria-live="polite"></div>
+    </div>
+
+    <div id="rooms" class="rooms-grid">
+      <!-- Room cards injected here -->
+    </div>
+  </div>
+
+    <script src="/js/toast.js"></script>
+    <script>
+    async function loadRooms() {
+      const container = document.getElementById('rooms');
+      const statusBox = document.getElementById('status-message');
+      statusBox.textContent = '';
+      try {
+        const res = await fetch('/api/warehouse/rooms');
+        if (!res.ok) throw new Error('Failed to load rooms');
+        const rooms = await res.json();
+        container.innerHTML = '';
+
+        rooms.forEach(room => {
+          const percent = room.capacity ? Math.round((room.current_count / room.capacity) * 100) : 0;
+          let colorClass = 'green';
+          if (percent >= 80) colorClass = 'red';
+          else if (percent >= 50) colorClass = 'yellow';
+
+          const card = document.createElement('div');
+          card.className = `room-card ${colorClass}`;
+
+          card.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <div style="font-weight:600;font-size:16px;">${escapeHtml(room.room_code)}</div>
+                <div class="room-meta"><span class="badge">${escapeHtml(room.room_type)}</span></div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:12px;color:rgba(255,255,255,0.9)">Capacity</div>
+                <div style="font-weight:700;font-size:18px">${room.current_count}/${room.capacity}</div>
+              </div>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${percent}%"></div></div>
+            <div class="room-actions">
+              <button class="primary" data-id="${room.id}">Mark Maintenance</button>
+            </div>
+          `;
+
+          const btn = card.querySelector('button');
+          btn.addEventListener('click', () => markMaintenance(room.id));
+
+          container.appendChild(card);
+        });
+      } catch (err) {
+        statusBox.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function markMaintenance(id) {
+      const statusBox = document.getElementById('status-message');
+      statusBox.textContent = '';
+      try {
+        const res = await fetch(`/api/warehouse/rooms/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ maintenance: true })
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(()=>({}));
+          throw new Error(body.message || 'Failed to mark maintenance');
+        }
+        statusBox.innerHTML = `<div class="message success">Room marked for maintenance.</div>`;
+        await loadRooms();
+      } catch (err) {
+        statusBox.innerHTML = `<div class="message error">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function escapeHtml(str){ if (str==null) return ''; return String(str).replace(/[&<>"']/g, s=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[s])); }
+
+    // Initial load
+    loadRooms();
+  </script>
+</body>
+</html>

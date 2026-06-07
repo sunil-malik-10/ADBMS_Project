@@ -1,0 +1,268 @@
+/* General Styles */
+body {
+    margin: 0;
+    font-family: 'Inter', sans-serif;
+    background-color: #f5f6fa;
+    color: #333;
+}
+
+/* Sidebar */
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 250px;
+    height: 100%;
+    background-color: #1a1a2e;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    box-sizing: border-box;
+}
+
+.sidebar .logo {
+    font-size: 24px;
+    font-weight: bold;
+    margin-bottom: 20px;
+}
+
+.sidebar a {
+    color: white;
+    text-decoration: none;
+    padding: 10px 15px;
+    border-radius: 5px;
+    margin-bottom: 10px;
+    display: block;
+}
+
+.sidebar a.active {
+    background-color: #4a90d9;
+}
+
+.sidebar a:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Main Content */
+.main-content {
+    margin-left: 250px;
+    padding: 20px;
+    background-color: white;
+    min-height: 100vh;
+}
+
+/* Stat Cards */
+.stat-card {
+    border-radius: 10px;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    padding: 20px;
+    color: white;
+    margin-bottom: 20px;
+}
+
+.stat-card.blue {
+    background-color: #4a90d9;
+}
+
+.stat-card.green {
+    background-color: #27ae60;
+}
+
+.stat-card.orange {
+    background-color: #f39c12;
+}
+
+.stat-card.red {
+    background-color: #e74c3c;
+}
+
+/* Tables */
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 20px;
+}
+
+table th, table td {
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+table tr:nth-child(even) {
+    background-color: #f9f9f9;
+}
+
+table tr:hover {
+    background-color: #f1f1f1;
+}
+
+/* Buttons */
+button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+button.primary {
+    background-color: #4a90d9;
+    color: white;
+}
+
+button.danger {
+    background-color: #e74c3c;
+    color: white;
+}
+
+button.success {
+    background-color: #27ae60;
+    color: white;
+}
+
+/* Form Inputs */
+input, select, textarea {
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 10px;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    box-sizing: border-box;
+}
+
+input:focus, select:focus, textarea:focus {
+    border-color: #4a90d9;
+    outline: none;
+}
+
+/* Room Cards */
+.room-card {
+    border: 2px solid;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.room-card.green {
+    border-color: #27ae60;
+}
+
+.room-card.yellow {
+    border-color: #f39c12;
+}
+
+.room-card.red {
+    border-color: #e74c3c;
+}
+
+/* Status Badges */
+.badge {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    color: white;
+    font-size: 12px;
+    text-transform: capitalize;
+}
+
+.badge.in_warehouse {
+    background-color: #4a90d9;
+}
+
+.badge.in_transit {
+    background-color: #f39c12;
+}
+
+.badge.delivered {
+    background-color: #27ae60;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+    .sidebar {
+        width: 100%;
+        height: auto;
+        position: relative;
+    }
+
+    .main-content {
+        margin-left: 0;
+    }
+}
+
+/* Timeline / Stepper */
+.timeline {
+    position: relative;
+    margin: 20px 0;
+    padding-left: 30px;
+}
+
+.timeline:before {
+    content: '';
+    position: absolute;
+    left: 12px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: linear-gradient(180deg, #4a90d9, #f39c12);
+    border-radius: 4px;
+}
+
+.timeline-step {
+    position: relative;
+    padding: 12px 16px 12px 36px;
+    margin-bottom: 12px;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(10,10,10,0.06);
+}
+
+.timeline-step .icon {
+    position: absolute;
+    left: -6px;
+    top: 14px;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #4a90d9;
+    color: white;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:14px;
+}
+
+.timeline-step .label {
+    font-weight:600;
+    margin-bottom:6px;
+}
+
+.timeline-step .event { color: #555; font-size:14px }
+
+/* Modal */
+.modal-backdrop {
+    position: fixed;
+    inset: 0 !important;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+
+.modal {
+    background: #fff;
+    padding: 18px;
+    border-radius: 10px;
+    max-width: 900px;
+    width: 95%;
+    max-height: 80vh;
+    overflow: auto;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.18);
+}
+
+.modal h3 { margin-top:0 }

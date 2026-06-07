@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Dashboard | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/customer/customer.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .dashboard-stack { display: grid; gap: 22px; }
+    .stat-card.blue { border-left: 5px solid #2563eb; }
+    .stat-card.orange { border-left: 5px solid #d97706; }
+    .stat-card.green { border-left: 5px solid #16a34a; }
+    .stat-icon { font-size: 1.7rem; }
+    .quick-track { display: flex; gap: 10px; }
+    .quick-track input { flex: 1; }
+    .empty-state { text-align: center; padding: 42px 18px; }
+    .empty-state .big-icon { font-size: 4rem; margin-bottom: 12px; }
+    .pickup-list { display: grid; gap: 12px; }
+    @media (max-width: 720px) {
+      .quick-track { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+<script src="/customer/customer.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['customer']); ShipTrack.initTopbar(); requireCustomer(); loadCustomerSidebar('dashboard.html');</script>
+<main class="customer-main">
+  <div class="page-header">
+    <div>
+      <h1 id="welcome">Welcome back!</h1>
+      <p class="muted">Here's your shipment overview</p>
+    </div>
+  </div>
+
+  <div class="dashboard-stack">
+    <section id="stats" class="stat-grid"></section>
+
+    <section class="card">
+      <h2>Quick Track</h2>
+      <form id="quickTrack" class="quick-track">
+        <input id="trackingId" placeholder="Enter tracking ID" required>
+        <button class="btn" type="submit">Track &rarr;</button>
+      </form>
+    </section>
+
+    <section id="emptyState" class="card empty-state hidden"></section>
+
+    <section id="recentSection" class="card">
+      <h2>My Recent Parcels</h2>
+      <div id="recent"></div>
+    </section>
+
+    <section id="pickupsSection" class="card hidden">
+      <h2>My Pickup Requests</h2>
+      <div id="recentPickups" class="pickup-list"></div>
+    </section>
+  </div>
+</main>
+<script>
+async function initDashboard() {
+  showSpinner();
+  try {
+    const data = await fetchCustomer('/api/customer/dashboard');
+    document.getElementById('welcome').textContent = `Hello, ${data.welcomeName || 'Customer'}!`;
+    document.getElementById('stats').innerHTML = `
+      <div class="stat-card blue"><span class="stat-icon">&#128230;</span><div><div class="stat-label">Total My Parcels</div><div class="stat-value">${data.totalMyParcels || 0}</div></div></div>
+      <div class="stat-card blue"><span class="stat-icon">&#128666;</span><div><div class="stat-label">In Transit</div><div class="stat-value">${data.inTransit || 0}</div></div></div>
+      <div class="stat-card green"><span class="stat-icon">&#9989;</span><div><div class="stat-label">Delivered</div><div class="stat-value">${data.delivered || 0}</div></div></div>
+    `;
+    renderRecent(data.recentParcels || []);
+    renderPickups(data.myPickupRequests || []);
+    renderEmptyState(data);
+  } catch (err) {
+    showToast(err.message || 'Failed to load dashboard', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderRecent(rows) {
+  const target = document.getElementById('recent');
+  if (!rows.length) {
+    target.innerHTML = '<div class="empty">No parcels linked to your account yet.</div>';
+    return;
+  }
+  target.innerHTML = `<div class="parcel-grid">${rows.map((row) => `
+    <article class="parcel-card" onclick="window.location.href='/customer/parcels.html?open=${encodeURIComponent(row.tracking_id)}'">
+      <div class="parcel-title">
+        <strong style="color:#2563eb">${escapeHtml(row.tracking_id)}</strong>
+        ${badge(row.status)}
+      </div>
+      <div class="route">From: ${escapeHtml(row.sender_city || '-')} &rarr; To: ${escapeHtml(row.receiver_city || '-')}</div>
+      <div class="muted">Date: ${escapeHtml(timeAgo(row.created_at))}</div>
+    </article>
+  `).join('')}</div>`;
+}
+
+function renderPickups(pickups) {
+  const section = document.getElementById('pickupsSection');
+  const target = document.getElementById('recentPickups');
+  if (!pickups.length) {
+    section.classList.add('hidden');
+    return;
+  }
+  section.classList.remove('hidden');
+  target.innerHTML = pickups.map((pickup) => `
+    <article class="parcel-card" onclick="window.location.href='/customer/my-pickups.html'">
+      <div class="parcel-title">
+        <strong>${escapeHtml(pickup.pickup_tracking_id)}</strong>
+        ${badge(pickup.status)}
+      </div>
+      <div class="route">${escapeHtml(pickup.pickup_city)} &rarr; ${escapeHtml(pickup.receiver_city)}</div>
+      <div class="muted">${escapeHtml(formatDate(pickup.requested_at))}</div>
+    </article>
+  `).join('');
+}
+
+function renderEmptyState(data) {
+  const empty = document.getElementById('emptyState');
+  if ((data.totalMyParcels || 0) > 0 || (data.myPickupRequests || []).length > 0) {
+    empty.classList.add('hidden');
+    return;
+  }
+  empty.classList.remove('hidden');
+  empty.innerHTML = `
+    <div class="big-icon">&#128230;</div>
+    <h2>No parcels yet</h2>
+    <p class="muted">Your parcels will appear here once a staff member adds them with your registered phone number.</p>
+    <p class="muted">Or request a pickup yourself:</p>
+    <button class="btn" type="button" onclick="window.location.href='/customer/request-pickup.html'">Request Pickup &rarr;</button>
+  `;
+}
+
+document.getElementById('quickTrack').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const id = document.getElementById('trackingId').value.trim();
+  if (id) window.location.href = '/customer/track.html?id=' + encodeURIComponent(id);
+});
+
+initDashboard();
+</script>
+</body>
+</html>

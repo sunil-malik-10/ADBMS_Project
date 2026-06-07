@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Track Parcel | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/customer/customer.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/customer/customer.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['customer']); ShipTrack.initTopbar(); requireCustomer(); loadCustomerSidebar('track.html');</script>
+<main class="customer-main">
+  <section class="track-hero">
+    <h1>Track Parcel</h1>
+    <p class="muted">Enter a tracking ID to see the full journey.</p>
+    <form id="trackForm" class="track-search">
+      <input id="trackingId" placeholder="Example: PKT-2026-12345" required>
+      <button class="btn" type="submit">Track</button>
+    </form>
+  </section>
+
+  <section id="result"></section>
+</main>
+<script>
+const params = new URLSearchParams(window.location.search);
+if (params.get('id')) {
+  document.getElementById('trackingId').value = params.get('id');
+  trackParcel(params.get('id'));
+}
+
+document.getElementById('trackForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const id = document.getElementById('trackingId').value.trim();
+  if (id) trackParcel(id);
+});
+
+async function trackParcel(id) {
+  showSpinner();
+  try {
+    const data = await fetchCustomer('/api/tracking/' + encodeURIComponent(id));
+    renderResult(id, data);
+  } catch (err) {
+    document.getElementById('result').innerHTML = `<div class="card message error">${escapeHtml(err.message || 'Tracking failed')}</div>`;
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderResult(id, data) {
+  const sender = data.sender || data.details?.sender || {};
+  const receiver = data.receiver || data.details?.receiver || {};
+  const timeline = data.timeline || data.journey || [];
+  document.getElementById('result').innerHTML = `
+    <section class="card" style="text-align:center">
+      <h2>${escapeHtml(id)}</h2>
+      <div style="font-size:1.1rem">${badge(data.status || data.parcel?.status)}</div>
+      ${renderTimeline(timeline)}
+    </section>
+    <section class="info-grid">
+      <article class="info-card">
+        <h3>Sender</h3>
+        <p><strong>${escapeHtml(sender.name || '-')}</strong></p>
+        <p class="muted">${escapeHtml(sender.city || '-')}</p>
+      </article>
+      <article class="info-card">
+        <h3>Receiver</h3>
+        <p><strong>${escapeHtml(receiver.name || '-')}</strong></p>
+        <p class="muted">${escapeHtml(receiver.city || '-')}</p>
+        <p class="muted">${escapeHtml(receiver.phone || '')}</p>
+        <p class="muted">${escapeHtml(receiver.address || '')}</p>
+      </article>
+    </section>
+  `;
+}
+</script>
+</body>
+</html>

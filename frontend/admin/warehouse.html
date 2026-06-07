@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Warehouse | ShipTrack Admin</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('warehouse.html');</script>
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Warehouse</h1>
+      <p style="color:#64748b; margin:8px 0 0">Manage warehouses, rooms, occupancy, and maintenance status.</p>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="all" type="button">All Warehouses</button>
+    <button class="tab" data-tab="warehouse" type="button">Add Warehouse</button>
+    <button class="tab" data-tab="room" type="button">Add Room</button>
+  </div>
+
+  <section id="allTab" class="tab-panel"></section>
+  <section id="warehouseTab" class="tab-panel hidden">
+    <div class="card">
+      <h2>Add Warehouse</h2>
+      <form id="warehouseForm" class="form-grid">
+        <div><label for="warehouseName">Name</label><input id="warehouseName" required></div>
+        <div><label for="warehouseCity">City</label><input id="warehouseCity" required></div>
+        <div class="full"><button class="btn" type="submit">Add Warehouse</button></div>
+      </form>
+    </div>
+  </section>
+  <section id="roomTab" class="tab-panel hidden">
+    <div class="card">
+      <h2>Add Room</h2>
+      <form id="roomForm" class="form-grid">
+        <div><label for="roomWarehouse">Warehouse</label><select id="roomWarehouse" required></select></div>
+        <div><label for="roomCode">Room Code</label><input id="roomCode" required></div>
+        <div>
+          <label for="roomType">Type</label>
+          <select id="roomType" required>
+            <option value="normal">Normal</option>
+            <option value="fragile">Fragile</option>
+            <option value="cold">Cold</option>
+            <option value="oversized">Oversized</option>
+          </select>
+        </div>
+        <div><label for="roomCapacity">Capacity</label><input id="roomCapacity" type="number" min="1" required></div>
+        <div class="full"><button class="btn" type="submit">Add Room</button></div>
+      </form>
+    </div>
+  </section>
+</main>
+
+<script>
+let warehouses = [];
+let rooms = [];
+
+async function loadWarehouseData() {
+  showSpinner();
+  try {
+    const data = await fetchJson('/api/warehouse');
+    warehouses = data.warehouses || [];
+    rooms = data.rooms || [];
+    renderAll();
+    renderWarehouseOptions();
+  } catch (err) {
+    showToast(err.message || 'Failed to fetch warehouse data', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderAll() {
+  const target = document.getElementById('allTab');
+  if (!warehouses.length) {
+    target.innerHTML = '<div class="card empty">No warehouses found.</div>';
+    return;
+  }
+  target.innerHTML = warehouses.map((warehouse) => {
+    const warehouseRooms = rooms.filter((room) => Number(room.warehouse_id) === Number(warehouse.id));
+    return `
+      <div class="card">
+        <h2>${escapeHtml(warehouse.name)} <small style="color:#64748b">(${escapeHtml(warehouse.city)})</small></h2>
+        <div class="rooms-grid">
+          ${warehouseRooms.map(renderRoomCard).join('') || '<div class="empty">No rooms in this warehouse.</div>'}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderRoomCard(room) {
+  const pct = Math.min(100, Math.round(Number(room.percentage_full || 0)));
+  const color = room.maintenance ? '#d97706' : pct >= 90 ? '#dc2626' : pct >= 70 ? '#d97706' : '#16a34a';
+  return `
+    <article class="room-card ${room.maintenance ? 'maintenance' : ''}" style="border-color:${color}">
+      <div class="toolbar" style="margin:0 0 10px 0">
+        <span class="room-code">${escapeHtml(room.room_code)}</span>
+        ${badge(room.room_type, 'blue')}
+      </div>
+      <div class="room-meta">${escapeHtml(room.current_count)} / ${escapeHtml(room.capacity)} parcels</div>
+      <div class="progress-bar"><div class="progress-bar-inner" style="width:${pct}%; background:${color}"></div></div>
+      <div class="actions">
+        <button class="btn small warning" type="button" onclick="setMaintenance(${room.id}, true)" ${room.maintenance ? 'disabled' : ''}>Mark Maintenance</button>
+        <button class="btn small success" type="button" onclick="setMaintenance(${room.id}, false)" ${room.maintenance ? '' : 'disabled'}>Unmark Maintenance</button>
+      </div>
+    </article>`;
+}
+
+function renderWarehouseOptions() {
+  document.getElementById('roomWarehouse').innerHTML = warehouses.map((warehouse) =>
+    `<option value="${warehouse.id}">${escapeHtml(warehouse.name)} (${escapeHtml(warehouse.city)})</option>`
+  ).join('');
+}
+
+async function setMaintenance(roomId, maintenance) {
+  showSpinner();
+  try {
+    await fetchJson('/api/warehouse/rooms/' + roomId, {
+      method: 'PATCH',
+      body: JSON.stringify({ maintenance }),
+    });
+    showToast(maintenance ? 'Room marked for maintenance' : 'Room removed from maintenance', 'success');
+    loadWarehouseData();
+  } catch (err) {
+    showToast(err.message || 'Failed to update room', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+document.querySelector('.tabs').addEventListener('click', (event) => {
+  const button = event.target.closest('.tab');
+  if (!button) return;
+  document.querySelectorAll('.tab').forEach((tab) => tab.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.add('hidden'));
+  button.classList.add('active');
+  document.getElementById(button.dataset.tab + 'Tab').classList.remove('hidden');
+});
+
+document.getElementById('warehouseForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showSpinner();
+  try {
+    await fetchJson('/api/warehouse', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: document.getElementById('warehouseName').value.trim(),
+        city: document.getElementById('warehouseCity').value.trim(),
+      }),
+    });
+    event.target.reset();
+    showToast('Warehouse added', 'success');
+    await loadWarehouseData();
+  } catch (err) {
+    showToast(err.message || 'Failed to add warehouse', 'error');
+  } finally {
+    hideSpinner();
+  }
+});
+
+document.getElementById('roomForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showSpinner();
+  try {
+    await fetchJson('/api/warehouse/rooms', {
+      method: 'POST',
+      body: JSON.stringify({
+        warehouse_id: Number(document.getElementById('roomWarehouse').value),
+        room_code: document.getElementById('roomCode').value.trim(),
+        room_type: document.getElementById('roomType').value,
+        capacity: Number(document.getElementById('roomCapacity').value),
+      }),
+    });
+    event.target.reset();
+    showToast('Room added', 'success');
+    await loadWarehouseData();
+  } catch (err) {
+    showToast(err.message || 'Failed to add room', 'error');
+  } finally {
+    hideSpinner();
+  }
+});
+
+loadWarehouseData();
+</script>
+</body>
+</html>

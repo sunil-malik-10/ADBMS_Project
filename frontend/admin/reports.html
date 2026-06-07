@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reports | ShipTrack Admin</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .reports-grid {
+      display: grid;
+      grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr);
+      gap: 24px;
+    }
+
+    .report-card {
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .report-icon {
+      font-size: 2.4rem;
+      margin-bottom: 14px;
+    }
+
+    .download-big {
+      width: 100%;
+      padding: 16px 20px;
+      font-size: 1.08rem;
+      margin-top: 18px;
+    }
+
+    .report-form {
+      display: flex;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .report-form input {
+      flex: 1;
+      margin: 0;
+    }
+
+    .history-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 13px 15px;
+      background: #f8fafc;
+    }
+
+    .history-item strong {
+      display: block;
+      margin-bottom: 3px;
+    }
+
+    .loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: none;
+      place-items: center;
+      background: rgba(15, 23, 42, 0.42);
+    }
+
+    .loading-overlay.active {
+      display: grid;
+    }
+
+    .loading-card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px 30px;
+      box-shadow: 0 20px 60px rgba(15,23,42,0.24);
+      text-align: center;
+      min-width: 260px;
+    }
+
+    .loading-card .spinner {
+      display: block;
+      margin: 0 auto 16px;
+    }
+
+    @media (max-width: 900px) {
+      .reports-grid,
+      .report-form {
+        grid-template-columns: 1fr;
+      }
+
+      .report-form {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('reports.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Reports</h1>
+      <p style="color:#64748b; margin:8px 0 0">Generate PDF reports for management and parcel audits.</p>
+    </div>
+  </div>
+
+  <section class="reports-grid">
+    <article class="card report-card">
+      <div>
+        <div class="report-icon">&#128196;</div>
+        <h2>Daily Operations Report</h2>
+        <p style="color:#64748b">Download today&apos;s parcels, truck activity, room occupancy, staff processing, and AI management summary.</p>
+      </div>
+      <button id="dailyBtn" class="btn download-big" type="button">&#128196; Download Daily Report</button>
+    </article>
+
+    <article class="card report-card">
+      <div>
+        <div class="report-icon">&#128269;</div>
+        <h2>Parcel Report</h2>
+        <p style="color:#64748b">Enter a tracking ID to download a detailed PDF with sender, receiver, journey, status history, and delivery attempts.</p>
+      </div>
+      <form id="parcelReportForm" class="report-form">
+        <input id="trackingId" placeholder="Tracking ID" required>
+        <button class="btn" type="submit">Download PDF</button>
+      </form>
+    </article>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <h2 style="margin:0">Last 5 Generated Reports</h2>
+      <button id="clearHistory" class="btn secondary small" type="button">Clear</button>
+    </div>
+    <div id="historyList" class="history-list"></div>
+  </section>
+</main>
+
+<div id="loadingOverlay" class="loading-overlay">
+  <div class="loading-card">
+    <div class="spinner"></div>
+    <strong>Generating PDF...</strong>
+    <p style="color:#64748b; margin:8px 0 0">This can take a few seconds.</p>
+  </div>
+</div>
+
+<script>
+const historyKey = 'shiptrack_generated_reports';
+const loadingOverlay = document.getElementById('loadingOverlay');
+
+function setLoading(active) {
+  loadingOverlay.classList.toggle('active', active);
+  document.getElementById('dailyBtn').disabled = active;
+  document.querySelector('#parcelReportForm button').disabled = active;
+}
+
+function getHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(historyKey) || '[]');
+  } catch (err) {
+    return [];
+  }
+}
+
+function saveHistoryEntry(entry) {
+  const next = [entry, ...getHistory()].slice(0, 5);
+  localStorage.setItem(historyKey, JSON.stringify(next));
+  renderHistory();
+}
+
+function renderHistory() {
+  const rows = getHistory();
+  const target = document.getElementById('historyList');
+  if (!rows.length) {
+    target.innerHTML = '<div class="empty">No reports generated on this browser yet.</div>';
+    return;
+  }
+
+  target.innerHTML = rows.map((item) => `
+    <div class="history-item">
+      <div>
+        <strong>${escapeHtml(item.title)}</strong>
+        <span style="color:#64748b">${escapeHtml(item.generatedAt)}</span>
+      </div>
+      <span class="badge blue">${escapeHtml(item.type)}</span>
+    </div>
+  `).join('');
+}
+
+async function downloadReport(url, filename, historyEntry) {
+  setLoading(true);
+  try {
+    const response = await fetchAuth(url, { headers: { Accept: 'application/pdf' } });
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(text || 'Failed to generate report');
+    }
+
+    const blob = await response.blob();
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(href);
+
+    saveHistoryEntry({
+      ...historyEntry,
+      generatedAt: new Date().toLocaleString(),
+    });
+    showToast('Report downloaded');
+  } catch (err) {
+    showToast(err.message || 'Failed to download report', 'error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+document.getElementById('dailyBtn').addEventListener('click', () => {
+  downloadReport('/api/reports/daily', 'daily-report.pdf', {
+    type: 'Daily',
+    title: 'Daily Operations Report',
+  });
+});
+
+document.getElementById('parcelReportForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const trackingId = document.getElementById('trackingId').value.trim();
+  if (!trackingId) return;
+  downloadReport('/api/reports/parcel/' + encodeURIComponent(trackingId), `parcel-report-${trackingId}.pdf`, {
+    type: 'Parcel',
+    title: `Parcel Report - ${trackingId}`,
+  });
+});
+
+document.getElementById('clearHistory').addEventListener('click', () => {
+  localStorage.removeItem(historyKey);
+  renderHistory();
+});
+
+renderHistory();
+</script>
+</body>
+</html>

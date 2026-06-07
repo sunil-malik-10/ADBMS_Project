@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rider Management | ShipTrack Admin</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .name-cell strong { display:block; }
+    .name-cell span, .muted { color:#64748b; }
+    .modal-content.wide { width:min(780px,100%); max-height:88vh; overflow:auto; }
+    .tab-panel.hidden { display:none; }
+    .assignment-list { display:grid; gap:10px; }
+    .assignment-item { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; }
+    .stars { color:#f59e0b; letter-spacing:1px; }
+    .inline-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    .pickup-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:14px 0; }
+    .pickup-summary div { background:#f8fafc; border-radius:10px; padding:12px; }
+  </style>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('riders.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>&#128757; Rider Management</h1>
+      <p class="muted" style="margin:8px 0 0">Manage riders, pickup assignments, and request reassignments.</p>
+    </div>
+    <button id="addRiderBtn" class="btn" type="button">+ Add New Rider</button>
+  </div>
+
+  <section id="statsRow" class="stat-grid"></section>
+
+  <section class="tabs" role="tablist">
+    <button class="tab active" type="button" data-tab="riders">All Riders</button>
+    <button class="tab" type="button" data-tab="pickups">Pickup Requests Overview</button>
+  </section>
+
+  <section id="ridersPanel" class="tab-panel card">
+    <div class="toolbar">
+      <h2 style="margin:0">All Riders</h2>
+      <button id="refreshRiders" class="btn secondary small" type="button">Refresh</button>
+    </div>
+    <div id="ridersTable"></div>
+  </section>
+
+  <section id="pickupsPanel" class="tab-panel card hidden">
+    <div class="toolbar">
+      <h2 style="margin:0">Pickup Requests Overview</h2>
+      <button id="refreshPickups" class="btn secondary small" type="button">Refresh</button>
+    </div>
+    <div id="pickupsTable"></div>
+  </section>
+</main>
+
+<div id="addRiderModal" class="modal hidden">
+  <div class="modal-content wide">
+    <h2>Add New Rider</h2>
+    <form id="addRiderForm" class="form-grid">
+      <div><label for="fullName">Full Name</label><input id="fullName" required></div>
+      <div><label for="email">Email</label><input id="email" type="email" required></div>
+      <div><label for="phone">Phone</label><input id="phone"></div>
+      <div><label for="password">Password</label><input id="password" type="password" value="rider123" required></div>
+      <div><label for="vehicleType">Vehicle Type</label><select id="vehicleType"><option value="bike">Bike</option><option value="car">Car</option><option value="van">Van</option></select></div>
+      <div><label for="areaCovered">Area Covered</label><input id="areaCovered" placeholder="Lahore" required></div>
+      <div class="modal-actions full">
+        <button class="btn secondary" type="button" data-close-add-rider>Cancel</button>
+        <button id="submitRiderBtn" class="btn" type="submit">Add Rider</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="editRiderModal" class="modal hidden">
+  <div class="modal-content">
+    <h2>Edit Rider</h2>
+    <form id="editRiderForm" class="form-grid">
+      <input id="editRiderId" type="hidden">
+      <div><label for="editVehicleType">Vehicle Type</label><select id="editVehicleType"><option value="bike">Bike</option><option value="car">Car</option><option value="van">Van</option></select></div>
+      <div><label for="editStatus">Status</label><select id="editStatus"><option value="available">Available</option><option value="on_pickup">On Pickup</option><option value="off_duty">Off Duty</option></select></div>
+      <div class="full"><label for="editAreaCovered">Area Covered</label><input id="editAreaCovered" required></div>
+      <div class="modal-actions full">
+        <button class="btn secondary" type="button" data-close-edit-rider>Cancel</button>
+        <button class="btn" type="submit">Save Rider</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="assignModal" class="modal hidden">
+  <div class="modal-content wide">
+    <h2 id="assignTitle">Assign Rider</h2>
+    <div id="assignBody"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" data-close-assign>Cancel</button>
+      <button id="confirmAssignBtn" class="btn" type="button">Assign</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirmModal" class="modal hidden">
+  <div class="modal-content">
+    <h2>Confirm action</h2>
+    <p id="confirmMessage" class="muted"></p>
+    <div class="modal-actions">
+      <button class="btn secondary" type="button" data-confirm-cancel>Cancel</button>
+      <button class="btn danger" type="button" data-confirm-ok>Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let riders = [];
+let pickups = [];
+let assignmentsByRider = new Map();
+let expandedRiderId = null;
+let selectedPickup = null;
+let selectedAssignRider = null;
+
+const statusClass = { available: 'green', on_pickup: 'blue', off_duty: 'gray', pending: 'orange', assigned: 'blue', rider_on_way: 'blue', picked_up: 'purple', at_warehouse: 'green', cancelled: 'red' };
+const vehicleIcon = { bike: '&#128690;', car: '&#128663;', van: '&#128656;' };
+
+function statusBadge(status) {
+  return badge(status, statusClass[status] || 'gray');
+}
+
+function vehicleBadge(type) {
+  return `<span class="badge purple">${vehicleIcon[type] || ''} ${escapeHtml(type || '-')}</span>`;
+}
+
+function stars(rating) {
+  const value = Math.round(Number(rating || 5));
+  return '<span class="stars">' + '★'.repeat(Math.max(0, Math.min(value, 5))) + '☆'.repeat(Math.max(0, 5 - Math.min(value, 5))) + '</span>';
+}
+
+function confirmAdmin(message) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('confirmModal');
+    document.getElementById('confirmMessage').textContent = message;
+    modal.classList.remove('hidden');
+    const ok = modal.querySelector('[data-confirm-ok]');
+    const cancel = modal.querySelector('[data-confirm-cancel]');
+    const cleanup = (answer) => {
+      modal.classList.add('hidden');
+      ok.onclick = null;
+      cancel.onclick = null;
+      resolve(answer);
+    };
+    ok.onclick = () => cleanup(true);
+    cancel.onclick = () => cleanup(false);
+  });
+}
+
+async function loadRiders() {
+  const data = await fetchJson('/api/riders');
+  riders = Array.isArray(data) ? data : [];
+  assignmentsByRider = new Map();
+  await Promise.all(riders.map(async (rider) => {
+    try {
+      assignmentsByRider.set(Number(rider.id), await fetchJson('/api/riders/' + rider.id + '/assignments'));
+    } catch (err) {
+      assignmentsByRider.set(Number(rider.id), []);
+    }
+  }));
+}
+
+async function loadPickups() {
+  const data = await fetchJson('/api/pickups?status=all');
+  pickups = Array.isArray(data) ? data : [];
+}
+
+async function loadAll() {
+  showSpinner();
+  try {
+    await Promise.all([loadRiders(), loadPickups()]);
+    renderStats();
+    renderRiders();
+    renderPickups();
+  } catch (err) {
+    showToast(err.message || 'Failed to load rider management', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function activeAssignmentCount(riderId) {
+  return (assignmentsByRider.get(Number(riderId)) || []).filter((item) => ['assigned', 'rider_on_way', 'picked_up'].includes(item.status)).length;
+}
+
+function renderStats() {
+  const count = (status) => riders.filter((rider) => rider.current_status === status).length;
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card"><span class="stat-icon purple">&#128757;</span><div><div class="stat-label">Total Riders</div><div class="stat-value">${riders.length}</div></div></div>
+    <div class="stat-card"><span class="stat-icon green">&#10003;</span><div><div class="stat-label">Available Now</div><div class="stat-value">${count('available')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon blue">&#128204;</span><div><div class="stat-label">On Pickup</div><div class="stat-value">${count('on_pickup')}</div></div></div>
+    <div class="stat-card"><span class="stat-icon gray">&#9208;</span><div><div class="stat-label">Off Duty</div><div class="stat-value">${count('off_duty')}</div></div></div>
+  `;
+}
+
+function renderRiders() {
+  const target = document.getElementById('ridersTable');
+  if (!riders.length) {
+    target.innerHTML = '<div class="empty">No riders found.</div>';
+    return;
+  }
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead>
+        <tr><th>Rider</th><th>Vehicle</th><th>Area</th><th>Status</th><th>Rating</th><th>Total Pickups</th><th>Active Requests</th><th>Active Since</th><th>Actions</th></tr>
+      </thead>
+      <tbody>${riders.map(renderRiderRow).join('')}</tbody>
+    </table></div>
+  `;
+}
+
+function renderRiderRow(rider) {
+  const assignments = assignmentsByRider.get(Number(rider.id)) || [];
+  const isExpanded = Number(expandedRiderId) === Number(rider.id);
+  return `
+    <tr>
+      <td class="name-cell"><strong>${escapeHtml(rider.full_name)}</strong><span>${escapeHtml(rider.email)} ${rider.is_active ? '' : ' • inactive'}</span></td>
+      <td>${vehicleBadge(rider.vehicle_type)}</td>
+      <td>${escapeHtml(rider.area_covered || '-')}</td>
+      <td>${statusBadge(rider.current_status)}</td>
+      <td>${stars(rider.rating)}</td>
+      <td>${escapeHtml(rider.total_pickups || rider.completed_pickups || 0)}</td>
+      <td>${activeAssignmentCount(rider.id)}</td>
+      <td>${timeAgo(rider.created_at)}</td>
+      <td>
+        <div class="inline-actions">
+          <button class="btn small secondary" type="button" onclick="openEditRiderModal(${rider.id})">&#9999; Edit</button>
+          <button class="btn small danger" type="button" onclick="deactivateRider(${rider.user_id})">&#128308; Deactivate</button>
+          <button class="btn small secondary" type="button" onclick="toggleAssignments(${rider.id})">&#128203; View Assignments</button>
+        </div>
+      </td>
+    </tr>
+    <tr class="${isExpanded ? '' : 'hidden'}">
+      <td colspan="9">${renderAssignments(assignments)}</td>
+    </tr>
+  `;
+}
+
+function renderAssignments(assignments) {
+  if (!assignments.length) return '<div class="empty">No assignments found for this rider.</div>';
+  return `<div class="assignment-list">${assignments.map((item) => `
+    <div class="assignment-item">
+      <strong>${escapeHtml(item.pickup_tracking_id)}</strong> ${statusBadge(item.status)}
+      <p>${escapeHtml(item.pickup_address)}, ${escapeHtml(item.pickup_city)} &rarr; ${escapeHtml(item.receiver_city)}</p>
+      <p class="muted">Requested ${timeAgo(item.requested_at)}</p>
+    </div>
+  `).join('')}</div>`;
+}
+
+function renderPickups() {
+  const target = document.getElementById('pickupsTable');
+  if (!pickups.length) {
+    target.innerHTML = '<div class="empty">No pickup requests found.</div>';
+    return;
+  }
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead>
+        <tr><th>Pickup ID</th><th>Customer</th><th>Pickup</th><th>Receiver City</th><th>Weight</th><th>Status</th><th>Rider</th><th>Requested</th><th>Actions</th></tr>
+      </thead>
+      <tbody>${pickups.map((item) => `
+        <tr>
+          <td><strong style="color:#2563eb">${escapeHtml(item.pickup_tracking_id)}</strong></td>
+          <td>${escapeHtml(item.customer_name || item.sender_name || '-')}</td>
+          <td>${escapeHtml(item.pickup_address || '-')}<br><span class="muted">${escapeHtml(item.pickup_city || '-')}</span></td>
+          <td>${escapeHtml(item.receiver_city || '-')}</td>
+          <td>${escapeHtml(item.parcel_weight || 0)}kg ${item.is_fragile ? badge('fragile', 'orange') : ''}</td>
+          <td>${statusBadge(item.status)}</td>
+          <td>${escapeHtml(item.rider_name || 'Unassigned')}</td>
+          <td>${timeAgo(item.requested_at)}</td>
+          <td><button class="btn small" type="button" data-assign-pickup-id="${escapeHtml(item.id)}">${item.rider_id ? 'Reassign Rider' : 'Assign Rider'}</button></td>
+        </tr>
+      `).join('')}</tbody>
+    </table></div>
+  `;
+}
+
+function toggleAssignments(riderId) {
+  expandedRiderId = Number(expandedRiderId) === Number(riderId) ? null : riderId;
+  renderRiders();
+}
+
+function openAddRiderModal() {
+  document.getElementById('addRiderModal').classList.remove('hidden');
+}
+
+function closeAddRiderModal() {
+  document.getElementById('addRiderModal').classList.add('hidden');
+  document.getElementById('addRiderForm').reset();
+  document.getElementById('password').value = 'rider123';
+}
+
+function openEditRiderModal(riderId) {
+  const rider = riders.find((item) => Number(item.id) === Number(riderId));
+  if (!rider) return;
+  document.getElementById('editRiderId').value = rider.id;
+  document.getElementById('editVehicleType').value = rider.vehicle_type || 'bike';
+  document.getElementById('editAreaCovered').value = rider.area_covered || '';
+  document.getElementById('editStatus').value = rider.current_status || 'available';
+  document.getElementById('editRiderModal').classList.remove('hidden');
+}
+
+function closeEditRiderModal() {
+  document.getElementById('editRiderModal').classList.add('hidden');
+}
+
+async function deactivateRider(userId) {
+  const ok = await confirmAdmin('Deactivate this rider account? They will no longer be able to login.');
+  if (!ok) return;
+  showSpinner();
+  try {
+    await fetchJson('/api/admin/users/' + encodeURIComponent(userId), {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: false }),
+    });
+    showToast('Rider deactivated', 'success');
+    await loadAll();
+  } catch (err) {
+    showToast(err.message || 'Failed to deactivate rider', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function openAssignModal(pickupId) {
+  selectedPickup = pickups.find((item) => Number(item.id) === Number(pickupId));
+  selectedAssignRider = null;
+  if (!selectedPickup) {
+    showToast('Pickup request not found. Refresh and try again.', 'error');
+    return;
+  }
+  const available = riders.filter((rider) => rider.current_status === 'available' && rider.is_active);
+  document.getElementById('assignTitle').textContent = (selectedPickup.rider_id ? 'Reassign Rider - ' : 'Assign Rider - ') + selectedPickup.pickup_tracking_id;
+  document.getElementById('confirmAssignBtn').textContent = selectedPickup.rider_id ? 'Reassign Rider' : 'Assign Rider';
+  document.getElementById('confirmAssignBtn').disabled = available.length === 0;
+  document.getElementById('assignBody').innerHTML = `
+    <div class="pickup-summary">
+      <div><strong>Pickup City</strong><br>${escapeHtml(selectedPickup.pickup_city || '-')}</div>
+      <div><strong>Address</strong><br>${escapeHtml(selectedPickup.pickup_address || '-')}</div>
+      <div><strong>Weight</strong><br>${escapeHtml(selectedPickup.parcel_weight || 0)}kg</div>
+      <div><strong>Current Rider</strong><br>${escapeHtml(selectedPickup.rider_name || 'Unassigned')}</div>
+    </div>
+    ${available.length ? available.map((rider) => `
+      <label class="assignment-item" style="display:block; cursor:pointer;">
+        <input type="radio" name="assignRider" value="${rider.id}" style="width:auto; margin-right:8px;">
+        <strong>${escapeHtml(rider.full_name)}</strong> ${vehicleBadge(rider.vehicle_type)}
+        <p class="muted">Area: ${escapeHtml(rider.area_covered || '-')} • Rating ${escapeHtml(rider.rating || '5.00')} • Pickups ${escapeHtml(rider.total_pickups || 0)}</p>
+      </label>
+    `).join('') : '<div class="empty">No available riders right now. Mark a rider as available, then try assigning again.</div>'}
+  `;
+  document.querySelectorAll('input[name="assignRider"]').forEach((input) => {
+    input.addEventListener('change', () => { selectedAssignRider = input.value; });
+  });
+  document.getElementById('assignModal').classList.remove('hidden');
+}
+
+function closeAssignModal() {
+  document.getElementById('assignModal').classList.add('hidden');
+  document.getElementById('confirmAssignBtn').disabled = false;
+  selectedPickup = null;
+  selectedAssignRider = null;
+}
+
+document.getElementById('addRiderForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const payload = {
+    full_name: document.getElementById('fullName').value.trim(),
+    email: document.getElementById('email').value.trim(),
+    phone: document.getElementById('phone').value.trim(),
+    password: document.getElementById('password').value || 'rider123',
+    vehicle_type: document.getElementById('vehicleType').value,
+    area_covered: document.getElementById('areaCovered').value.trim(),
+  };
+  if (!payload.full_name || !payload.email || !payload.password || !payload.area_covered) {
+    showToast('Please fill all required rider fields', 'warning');
+    return;
+  }
+  showSpinner();
+  try {
+    await fetchJson('/api/riders', { method: 'POST', body: JSON.stringify(payload) });
+    showToast('Rider added successfully', 'success');
+    closeAddRiderModal();
+    await loadAll();
+  } catch (err) {
+    showToast(err.message || 'Failed to add rider', 'error');
+  } finally {
+    hideSpinner();
+  }
+});
+
+document.getElementById('editRiderForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const riderId = document.getElementById('editRiderId').value;
+  showSpinner();
+  try {
+    await fetchJson('/api/riders/' + encodeURIComponent(riderId), {
+      method: 'PATCH',
+      body: JSON.stringify({
+        vehicle_type: document.getElementById('editVehicleType').value,
+        area_covered: document.getElementById('editAreaCovered').value.trim(),
+        status: document.getElementById('editStatus').value,
+      }),
+    });
+    showToast('Rider updated', 'success');
+    closeEditRiderModal();
+    await loadAll();
+  } catch (err) {
+    showToast(err.message || 'Failed to update rider', 'error');
+  } finally {
+    hideSpinner();
+  }
+});
+
+document.getElementById('confirmAssignBtn').addEventListener('click', async () => {
+  if (!selectedPickup || !selectedAssignRider) {
+    showToast('Please select a rider', 'warning');
+    return;
+  }
+  showSpinner();
+  document.getElementById('confirmAssignBtn').disabled = true;
+  try {
+    await fetchJson('/api/pickups/' + encodeURIComponent(selectedPickup.id) + '/assign', {
+      method: 'PATCH',
+      body: JSON.stringify({ rider_id: Number(selectedAssignRider) }),
+    });
+    showToast(selectedPickup.rider_id ? 'Rider reassigned' : 'Rider assigned', 'success');
+    closeAssignModal();
+    await loadAll();
+  } catch (err) {
+    showToast(err.message || 'Failed to assign rider', 'error');
+  } finally {
+    document.getElementById('confirmAssignBtn').disabled = false;
+    hideSpinner();
+  }
+});
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((item) => item.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('ridersPanel').classList.toggle('hidden', tab.dataset.tab !== 'riders');
+    document.getElementById('pickupsPanel').classList.toggle('hidden', tab.dataset.tab !== 'pickups');
+  });
+});
+
+document.getElementById('addRiderBtn').addEventListener('click', openAddRiderModal);
+document.getElementById('pickupsTable').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-assign-pickup-id]');
+  if (!button) return;
+  openAssignModal(button.dataset.assignPickupId);
+});
+document.querySelector('[data-close-add-rider]').addEventListener('click', closeAddRiderModal);
+document.querySelector('[data-close-edit-rider]').addEventListener('click', closeEditRiderModal);
+document.querySelector('[data-close-assign]').addEventListener('click', closeAssignModal);
+document.getElementById('addRiderModal').addEventListener('click', (event) => {
+  if (event.target.id === 'addRiderModal') closeAddRiderModal();
+});
+document.getElementById('editRiderModal').addEventListener('click', (event) => {
+  if (event.target.id === 'editRiderModal') closeEditRiderModal();
+});
+document.getElementById('assignModal').addEventListener('click', (event) => {
+  if (event.target.id === 'assignModal') closeAssignModal();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  closeAddRiderModal();
+  closeEditRiderModal();
+  closeAssignModal();
+});
+document.getElementById('refreshRiders').addEventListener('click', loadAll);
+document.getElementById('refreshPickups').addEventListener('click', loadAll);
+loadAll();
+</script>
+</body>
+</html>

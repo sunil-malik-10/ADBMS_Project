@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trucks | ShipTrack Admin</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+  <style>
+    .truck-form-card {
+      border-top: 4px solid #2563eb;
+    }
+    .truck-row {
+      cursor: pointer;
+    }
+    .truck-row:hover td {
+      background: #f8fafc;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 0.86rem;
+      font-weight: 800;
+    }
+    .status-pill.active {
+      background: #16a34a22;
+      color: #16a34a;
+    }
+    .status-pill.idle {
+      background: #64748b22;
+      color: #64748b;
+    }
+    .expand-row td {
+      background: #f8fafc;
+      padding: 0;
+    }
+    .expand-panel {
+      padding: 18px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .parcel-list {
+      display: grid;
+      gap: 10px;
+    }
+    .parcel-item {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr 1fr 1fr;
+      gap: 12px;
+      align-items: center;
+      padding: 12px 14px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #fff;
+    }
+    .inline-edit {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .inline-edit input {
+      margin: 0;
+    }
+    .modal {
+      position: fixed;
+      inset: 0 !important;
+      width: 100vw;
+      height: 100vh;
+      display: none;
+      place-items: center;
+      background: rgba(15,23,42,0.5);
+      z-index: 10000;
+      padding: 20px;
+    }
+    .modal.active {
+      display: grid;
+    }
+    .modal-card {
+      width: min(420px, 100%);
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 24px 70px rgba(15,23,42,0.25);
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 22px;
+    }
+    @media (max-width: 820px) {
+      .inline-edit,
+      .parcel-item {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('trucks.html');</script>
+
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Trucks</h1>
+      <p style="color:#64748b; margin:8px 0 0">Manage incoming trucks and inspect parcel loads.</p>
+    </div>
+  </div>
+
+  <section class="card truck-form-card">
+    <h2>Add Truck</h2>
+    <form id="truckForm" class="form-grid">
+      <div>
+        <label for="plate">License Plate</label>
+        <input id="plate" required>
+      </div>
+      <div>
+        <label for="driver">Driver Name</label>
+        <input id="driver" required>
+      </div>
+      <div style="align-self:end">
+        <button class="btn" type="submit">Add Truck</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <h2 style="margin:0">All Trucks</h2>
+      <button id="refreshBtn" class="btn secondary small" type="button">Refresh</button>
+    </div>
+    <div id="trucksTable"></div>
+  </section>
+</main>
+
+<div id="deleteModal" class="modal">
+  <div class="modal-card">
+    <h2>Delete Truck</h2>
+    <p id="deleteText">Delete this truck?</p>
+    <div class="modal-actions">
+      <button id="cancelDelete" class="btn secondary" type="button">Cancel</button>
+      <button id="confirmDelete" class="btn danger" type="button">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let trucks = [];
+let expandedTruckId = null;
+let deleteTruckId = null;
+
+async function loadTrucks() {
+  showSpinner();
+  try {
+    trucks = await fetchJson('/api/trucks');
+    renderTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to load trucks', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderTrucks() {
+  const target = document.getElementById('trucksTable');
+  if (!trucks.length) {
+    target.innerHTML = '<div class="empty">No trucks found.</div>';
+    return;
+  }
+
+  target.innerHTML = `
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>License Plate</th>
+            <th>Driver</th>
+            <th>Arrival Time</th>
+            <th>Parcel Count</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${trucks.map(renderTruckRow).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderTruckRow(truck) {
+  const active = Number(truck.parcel_count || 0) > 0;
+  return `
+    <tr class="truck-row" data-id="${truck.id}" onclick="toggleTruck(${truck.id})">
+      <td><strong>${escapeHtml(truck.license_plate)}</strong></td>
+      <td>${escapeHtml(truck.driver_name)}</td>
+      <td>${escapeHtml(formatDate(truck.arrival_time))}</td>
+      <td>${escapeHtml(truck.parcel_count || 0)}</td>
+      <td><span class="status-pill ${active ? 'active' : 'idle'}">${active ? 'Active' : 'Idle'}</span></td>
+      <td>
+        <button class="btn icon secondary" type="button" title="Edit truck" onclick="event.stopPropagation(); showEdit(${truck.id})">&#9998;</button>
+        <button class="btn icon danger" type="button" title="Delete truck" onclick="event.stopPropagation(); showDelete(${truck.id})">&#128465;</button>
+      </td>
+    </tr>
+    <tr id="edit-${truck.id}" class="expand-row hidden">
+      <td colspan="6">
+        <div class="expand-panel">
+          <div class="inline-edit">
+            <input id="editPlate-${truck.id}" value="${escapeHtml(truck.license_plate)}" aria-label="License plate">
+            <input id="editDriver-${truck.id}" value="${escapeHtml(truck.driver_name)}" aria-label="Driver name">
+            <button class="btn success" type="button" onclick="saveEdit(${truck.id})">Save</button>
+            <button class="btn secondary" type="button" onclick="hideEdit(${truck.id})">Cancel</button>
+          </div>
+        </div>
+      </td>
+    </tr>
+    <tr id="details-${truck.id}" class="expand-row ${expandedTruckId === truck.id ? '' : 'hidden'}">
+      <td colspan="6"><div class="expand-panel" id="panel-${truck.id}">Click row to load parcels.</div></td>
+    </tr>
+  `;
+}
+
+async function toggleTruck(id) {
+  expandedTruckId = expandedTruckId === id ? null : id;
+  renderTrucks();
+  if (!expandedTruckId) return;
+  const panel = document.getElementById('panel-' + id);
+  panel.textContent = 'Loading parcels...';
+  try {
+    const parcels = await fetchJson('/api/trucks/' + id + '/parcels');
+    panel.innerHTML = renderTruckParcels(parcels || []);
+  } catch (err) {
+    panel.innerHTML = `<div class="empty">${escapeHtml(err.message || 'Failed to load parcels')}</div>`;
+  }
+}
+
+function renderTruckParcels(parcels) {
+  if (!parcels.length) return '<div class="empty">No parcels assigned to this truck.</div>';
+  return `
+    <div class="parcel-list">
+      ${parcels.map((parcel) => `
+        <div class="parcel-item">
+          <strong>${escapeHtml(parcel.tracking_id)}</strong>
+          ${badge(parcel.status)}
+          <span>Room ${escapeHtml(parcel.room_code || '-')}</span>
+          <span>${escapeHtml(formatDate(parcel.created_at))}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function showEdit(id) {
+  document.getElementById('edit-' + id).classList.remove('hidden');
+}
+
+function hideEdit(id) {
+  document.getElementById('edit-' + id).classList.add('hidden');
+}
+
+async function saveEdit(id) {
+  showSpinner();
+  try {
+    await fetchJson('/api/trucks/' + id, {
+      method: 'PUT',
+      body: JSON.stringify({
+        license_plate: document.getElementById('editPlate-' + id).value.trim(),
+        driver_name: document.getElementById('editDriver-' + id).value.trim(),
+      }),
+    });
+    showToast('Truck updated', 'success');
+    await loadTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to update truck', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function showDelete(id) {
+  deleteTruckId = id;
+  const truck = trucks.find((item) => Number(item.id) === Number(id));
+  document.getElementById('deleteText').textContent = `Delete truck ${truck?.license_plate || id}?`;
+  document.getElementById('deleteModal').classList.add('active');
+}
+
+async function confirmDelete() {
+  if (!deleteTruckId) return;
+  showSpinner();
+  try {
+    await fetchJson('/api/trucks/' + deleteTruckId, { method: 'DELETE' });
+    showToast('Truck deleted', 'success');
+    document.getElementById('deleteModal').classList.remove('active');
+    deleteTruckId = null;
+    await loadTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to delete truck', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+document.getElementById('truckForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showSpinner();
+  try {
+    await fetchJson('/api/trucks', {
+      method: 'POST',
+      body: JSON.stringify({
+        license_plate: document.getElementById('plate').value.trim(),
+        driver_name: document.getElementById('driver').value.trim(),
+      }),
+    });
+    event.target.reset();
+    showToast('Truck added', 'success');
+    await loadTrucks();
+  } catch (err) {
+    showToast(err.message || 'Failed to add truck', 'error');
+  } finally {
+    hideSpinner();
+  }
+});
+
+document.getElementById('refreshBtn').addEventListener('click', loadTrucks);
+document.getElementById('cancelDelete').addEventListener('click', () => {
+  document.getElementById('deleteModal').classList.remove('active');
+  deleteTruckId = null;
+});
+document.getElementById('confirmDelete').addEventListener('click', confirmDelete);
+
+function formatDate(value) {
+  if (!value) return '-';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
+}
+
+loadTrucks();
+</script>
+</body>
+</html>

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard | ShipTrack</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('dashboard.html');</script>
+<main class="admin-main">
+  <div class="page-header">
+    <div>
+      <h1>Dashboard</h1>
+      <p id="last-updated" style="
+        color:#64748b;
+        font-size:0.8rem;
+        margin-top:4px;
+      ">
+        Last updated: --
+      </p>
+    </div>
+    <div class="actions">
+      <a id="addParcelBtn" class="btn" href="/add-parcel.html">+ Add Parcel</a>
+      <a class="btn secondary" href="/admin/parcels.html">View Parcels</a>
+    </div>
+  </div>
+
+  <section id="stats-row" class="stat-grid"></section>
+
+  <section class="chart-grid">
+    <div class="card">
+      <h2>Parcels Added Last 7 Days</h2>
+      <canvas id="barChart" height="120"></canvas>
+    </div>
+    <div class="card">
+      <h2>Parcels by Status</h2>
+      <canvas id="doughnutChart" height="120"></canvas>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>AI Insights</h2>
+    <div id="ai-insights" class="insight-grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>Recent Parcels</h2>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Tracking ID</th>
+            <th>Status</th>
+            <th>Room</th>
+            <th>Truck</th>
+            <th>Updated</th>
+          </tr>
+        </thead>
+        <tbody id="recent-parcels"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <h2>&#128757; Pending Pickup Requests</h2>
+      <a class="btn secondary small" href="/admin/riders.html">Manage Riders</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Pickup ID</th>
+            <th>Customer</th>
+            <th>City</th>
+            <th>Requested</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="pending-pickups"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const statusColors = {
+  in_warehouse: '#2563eb',
+  in_transit: '#d97706',
+  out_for_delivery: '#7c3aed',
+  delivered: '#16a34a',
+  failed: '#dc2626',
+  returned: '#64748b',
+};
+let barChartInstance = null;
+let doughnutChartInstance = null;
+
+async function initDashboard() {
+  showSpinner();
+  try {
+    const [dashboardRes, analyticsRes, insightsRes, pendingPickupsRes] = await Promise.allSettled([
+      fetchJson('/api/admin/dashboard'),
+      fetchJson('/api/admin/analytics?period=7days'),
+      fetchJson('/api/ai/insights'),
+      fetchJson('/api/pickups?status=pending'),
+    ]);
+
+    if (dashboardRes.status !== 'fulfilled') throw dashboardRes.reason;
+    const dashboard = dashboardRes.value;
+    const analytics = analyticsRes.status === 'fulfilled'
+      ? analyticsRes.value
+      : { dates: [], parcelsAdded: [], delivered: [] };
+    const insights = insightsRes.status === 'fulfilled' ? (insightsRes.value.insights || []) : [];
+    const pendingPickups = pendingPickupsRes.status === 'fulfilled' ? pendingPickupsRes.value : [];
+
+    renderStats(dashboard);
+    renderCharts(dashboard, analytics);
+    renderInsights(insights, insightsRes.status === 'rejected' ? insightsRes.reason.message : '');
+    renderRecent(dashboard.recentActivities || []);
+    renderPendingPickups(pendingPickups);
+    updateTimestamp();
+  } catch (err) {
+    showToast(err.message || 'Failed to load dashboard', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function loadDashboard() {
+  return initDashboard();
+}
+
+function updateTimestamp() {
+  const el = document.getElementById('last-updated');
+  if (el) el.textContent = 'Last updated: ' + new Date().toLocaleTimeString();
+}
+
+function renderStats(data) {
+  const availableRooms = Math.max(0, (data.roomOccupancy?.totalCapacity || 0) - (data.roomOccupancy?.used || 0));
+  document.getElementById('stats-row').innerHTML = `
+    <div class="stat-card"><span class="stat-icon blue">&#128230;</span><div><div class="stat-label">Total Parcels</div><div class="stat-value">${data.totals?.parcels || 0}</div></div></div>
+    <div class="stat-card"><span class="stat-icon orange">&#128666;</span><div><div class="stat-label">Active Trucks</div><div class="stat-value">${data.totals?.trucks || 0}</div></div></div>
+    <div class="stat-card"><span class="stat-icon green">&#127981;</span><div><div class="stat-label">Available Rooms</div><div class="stat-value">${availableRooms}</div></div></div>
+    <div class="stat-card"><span class="stat-icon green">&#9989;</span><div><div class="stat-label">Delivered Today</div><div class="stat-value">${data.today?.parcelsDelivered || 0}</div></div></div>
+    <div class="stat-card"><span class="stat-icon purple">&#128757;</span><div><div class="stat-label">Active Pickups</div><div class="stat-value">${data.pickups?.active || data.totals?.activePickups || 0}</div></div></div>
+  `;
+}
+
+function renderCharts(data, analytics) {
+  if (barChartInstance) barChartInstance.destroy();
+  if (doughnutChartInstance) doughnutChartInstance.destroy();
+
+  barChartInstance = new Chart(document.getElementById('barChart'), {
+    type: 'bar',
+    data: {
+      labels: analytics.dates || [],
+      datasets: [
+        { label: 'Parcels Added', data: analytics.parcelsAdded || [], backgroundColor: '#2563eb' },
+        { label: 'Delivered', data: analytics.delivered || [], backgroundColor: '#16a34a' },
+      ],
+    },
+    options: { responsive: true, plugins: { legend: { display: true } } },
+  });
+
+  const byStatus = data.parcelsByStatus || {};
+  const labels = ['in_warehouse', 'in_transit', 'delivered', 'failed'];
+  doughnutChartInstance = new Chart(document.getElementById('doughnutChart'), {
+    type: 'doughnut',
+    data: {
+      labels: labels.map(formatStatus),
+      datasets: [{
+        data: labels.map((key) => byStatus[key] || 0),
+        backgroundColor: labels.map((key) => statusColors[key]),
+      }],
+    },
+    options: { responsive: true, plugins: { legend: { display: true } } },
+  });
+}
+
+function renderInsights(insights, errorMessage) {
+  const target = document.getElementById('ai-insights');
+  if (!insights.length) {
+    target.innerHTML = `<div class="empty">${escapeHtml(errorMessage || 'No AI insights available.')}</div>`;
+    return;
+  }
+  target.innerHTML = insights.slice(0, 3).map((item) => `
+    <div class="card" style="margin:0; border-left:6px solid ${item.severity === 'high' ? '#dc2626' : item.severity === 'medium' ? '#d97706' : '#16a34a'}">
+      ${badge(item.severity || 'low', item.severity || 'low')}
+      <p>${escapeHtml(item.insight)}</p>
+      <small>${escapeHtml(item.action)}</small>
+    </div>
+  `).join('');
+}
+
+function renderRecent(rows) {
+  document.getElementById('recent-parcels').innerHTML = rows.slice(0, 10).map((row) => `
+    <tr>
+      <td>${escapeHtml(row.tracking_id)}</td>
+      <td>${badge(row.status)}</td>
+      <td>${escapeHtml(row.room_code || '-')}</td>
+      <td>${escapeHtml(row.truck_id || '-')}</td>
+      <td>${timeAgo(row.at)}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" class="empty">No recent parcels found.</td></tr>';
+}
+
+function renderPendingPickups(rows) {
+  const target = document.getElementById('pending-pickups');
+  target.innerHTML = (Array.isArray(rows) ? rows : []).slice(0, 5).map((row) => `
+    <tr>
+      <td>${escapeHtml(row.pickup_tracking_id)}</td>
+      <td>${escapeHtml(row.customer_name || row.sender_name || '-')}</td>
+      <td>${escapeHtml(row.pickup_city || '-')}</td>
+      <td>${timeAgo(row.requested_at)}</td>
+      <td><a class="btn small" href="/admin/riders.html">Assign Rider</a></td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" class="empty">No pending pickup requests.</td></tr>';
+}
+
+initDashboard();
+setInterval(() => {
+  loadDashboard();
+  updateTimestamp();
+}, 60000);
+</script>
+</body>
+</html>

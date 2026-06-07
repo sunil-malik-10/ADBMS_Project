@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Users | ShipTrack Admin</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/js/app.js"></script>
+</head>
+<body>
+<script src="/admin/admin.js"></script>
+<script src="/js/toast.js"></script>
+<script>ShipTrack.requireAuth(['admin']); ShipTrack.initTopbar(); ShipTrack.setActiveNav(window.location.pathname); redirectIfNotAdmin(); loadSidebar('users.html');</script>
+<main class="admin-main">
+  <div class="page-header"><h1>Users</h1></div>
+  <section class="card">
+    <div class="toolbar">
+      <div class="filter-group" id="roleFilters">
+        <button class="filter-btn active" data-role="" type="button">All</button>
+        <button class="filter-btn" data-role="admin" type="button">Admin</button>
+        <button class="filter-btn" data-role="staff" type="button">Staff</button>
+        <button class="filter-btn" data-role="customer" type="button">Customer</button>
+      </div>
+    </div>
+    <div id="usersTable"></div>
+  </section>
+</main>
+<script>
+let currentRole = '';
+
+async function loadUsers() {
+  showSpinner();
+  try {
+    const data = await fetchJson('/api/admin/users?' + new URLSearchParams({ role: currentRole }).toString());
+    renderUsers(data.users || []);
+  } catch (err) {
+    showToast(err.message || 'Failed to fetch users', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+function renderUsers(users) {
+  const target = document.getElementById('usersTable');
+  if (!users.length) {
+    target.innerHTML = '<div class="empty">No users found.</div>';
+    return;
+  }
+  target.innerHTML = `
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>${users.map((user) => `
+        <tr>
+          <td>${escapeHtml(user.full_name)}</td>
+          <td>${escapeHtml(user.email)}</td>
+          <td>${badge(user.role)}</td>
+          <td>${escapeHtml(user.phone || '-')}</td>
+          <td>${badge(user.is_active ? 'Active' : 'Inactive', user.is_active ? 'success' : 'danger')}</td>
+          <td><button class="btn small ${user.is_active ? 'warning' : 'success'}" type="button" onclick="toggleUser(${user.id}, ${!user.is_active})">${user.is_active ? 'Deactivate' : 'Activate'}</button></td>
+        </tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+async function toggleUser(userId, isActive) {
+  showSpinner();
+  try {
+    await fetchJson('/api/admin/users/' + userId, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: isActive }),
+    });
+    showToast('User status updated', 'success');
+    loadUsers();
+  } catch (err) {
+    showToast(err.message || 'Failed to update user', 'error');
+  } finally {
+    hideSpinner();
+  }
+}
+
+document.getElementById('roleFilters').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-role]');
+  if (!button) return;
+  document.querySelectorAll('#roleFilters .filter-btn').forEach((btn) => btn.classList.remove('active'));
+  button.classList.add('active');
+  currentRole = button.dataset.role;
+  loadUsers();
+});
+
+loadUsers();
+</script>
+</body>
+</html>
